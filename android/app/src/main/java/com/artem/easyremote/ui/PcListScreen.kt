@@ -95,8 +95,10 @@ fun PcListScreen(vm: AppViewModel) {
         } else {
             LazyColumn(
                 Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                // the cards sit at the bottom of the screen, within thumb reach; the bottom padding keeps the last
+                // card clear of the + button
+                contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 88.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
             ) {
                 items(pcs, key = { it.fingerprint }) { pc ->
                     val nearby = found.containsKey(pc.shortId) || online.contains(pc.fingerprint)
