@@ -127,12 +127,14 @@ pub fn enable() -> Result<String, String> {
 
     // Start it right now, detached from this terminal. An agent that is already running is stopped
     // first, so that after an upgrade the new version really runs (otherwise the new one would exit
-    // at once because the port is taken, and the old code would carry on). Inside a Flatpak the
-    // running agent cannot be signalled from here; it restarts itself on the next phone connection.
-    if !crate::hostenv::in_flatpak() {
-        let _ = Command::new("pkill").args(["-x", "easyremoted"]).output();
-        std::thread::sleep(std::time::Duration::from_millis(400));
-    }
+    // at once because the port is taken, and the old code would carry on).
+    // (Inside a Flatpak the old agent is another sandbox: the host can see and stop it, this sandbox cannot.)
+    let _ = if crate::hostenv::in_flatpak() {
+        crate::hostenv::host_command("pkill").args(["-x", "easyremoted"]).output()
+    } else {
+        Command::new("pkill").args(["-x", "easyremoted"]).output()
+    };
+    std::thread::sleep(std::time::Duration::from_millis(600));
     let started = if crate::hostenv::in_flatpak() {
         // A process started inside the sandbox dies with it as soon as this command ends, so the agent is
         // started on the host as its own Flatpak instance.
