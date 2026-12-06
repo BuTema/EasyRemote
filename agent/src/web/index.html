@@ -7,7 +7,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Remote">
-<meta name="theme-color" content="#101418">
+<meta name="theme-color" content="#121212">
 <link rel="manifest" href="/manifest.webmanifest">
 <title>EasyRemote</title>
 <style>
@@ -16,7 +16,7 @@
   --accent: #2f6fd1; --accent-fg: #fff; --danger: #d32f2f; --muted: #66707c; --ok: #2e9e57;
 }
 @media (prefers-color-scheme: dark) {
-  :root { --bg: #101418; --fg: #e8ecf0; --pad: #1b222a; --btn: #2a3646; --btn-fg: #e8ecf0; --muted: #8b96a3; }
+  :root { --bg: #121212; --fg: #e6e6e6; --pad: #454545; --btn: #454545; --btn-fg: #e6e6e6; --accent: #e6e6e6; --accent-fg: #1a1a1a; --muted: #a0a0a0; }
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
@@ -24,11 +24,12 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg);
   overscroll-behavior: none; -webkit-user-select: none; user-select: none; touch-action: none; }
 body { display: flex; flex-direction: column; height: 100dvh;
   padding: max(10px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); gap: 8px; }
-#status { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--muted); min-height: 22px; }
-#dot { width: 9px; height: 9px; border-radius: 50%; background: var(--muted); flex: none; }
+#hdr { display: flex; align-items: center; gap: 8px; min-height: 36px; font-size: 20px; }
+#title { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hdr button { all: unset; padding: 6px 8px; color: var(--accent); font-size: 14px; }
+#status { display: flex; align-items: center; justify-content: center; gap: 6px; font-size: 14px; }
+#dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
 #status.on #dot { background: var(--ok); }
-#status .sp { flex: 1; }
-#status button { all: unset; padding: 4px 8px; color: var(--accent); font-size: 14px; }
 #pair { display: none; margin: auto 0; text-align: center; padding: 0 8px; touch-action: auto; -webkit-user-select: text; user-select: text; }
 #pair h1 { font-size: 22px; margin: 0 0 8px; }
 #pair p { color: var(--muted); margin: 6px 0 14px; }
@@ -37,7 +38,7 @@ body { display: flex; flex-direction: column; height: 100dvh;
   background: var(--pad); color: var(--fg); text-align: center; letter-spacing: 1px; text-transform: uppercase; }
 #pair button { margin-top: 12px; font-size: 18px; padding: 12px 22px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-fg); }
 #err { color: var(--danger); min-height: 22px; margin-top: 10px; }
-#remote { display: none; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
+#remote { display: none; flex: 1; flex-direction: column; justify-content: flex-end; gap: 8px; min-height: 0; }
 #remote.dim > * { opacity: .38; }
 #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 5; padding: 16px; touch-action: none; }
 #card { max-width: 360px; width: 100%; background: var(--bg); background: color-mix(in srgb, var(--bg) 96%, transparent); border-radius: 24px; padding: 24px; text-align: center; box-shadow: 0 2px 16px rgba(0,0,0,.25); }
@@ -46,31 +47,33 @@ body { display: flex; flex-direction: column; height: 100dvh;
 #card button { margin-top: 20px; font: inherit; font-size: 16px; padding: 10px 24px; border: 0; border-radius: 20px; background: var(--accent); color: var(--accent-fg); }
 .spin { width: 40px; height: 40px; margin: 0 auto 16px; border-radius: 50%; border: 4px solid var(--btn); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-#padarea { flex: 1; min-height: 120px; background: var(--pad); border-radius: 18px; touch-action: none; position: relative; }
-#padarea::after { content: "touchpad"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: .35; pointer-events: none; }
+#padarea { flex: none; height: max(100px, calc((100dvh - 376px) * .6)); background: var(--pad); border-radius: 18px; touch-action: none; position: relative; }
+#padarea::after { content: "Touchpad"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); pointer-events: none; }
 .row { display: flex; gap: 8px; }
-.grid { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 6px 6px; }
-.btn { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 14px;
+.groups { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; }
+.grp { display: grid; grid-template-columns: 1fr 1fr; row-gap: 3px; }
+.grp.l { column-gap: 3px; }
+.grp.r { column-gap: 6px; }
+.btn { all: unset; box-sizing: border-box; display: flex; align-items: center; justify-content: center; height: 50px; border-radius: 14px;
   background: var(--btn); color: var(--btn-fg); font-size: 20px; font-weight: 600; touch-action: none; cursor: pointer; }
 .btn.down { background: var(--accent); color: var(--accent-fg); }
 .btn.danger { background: var(--danger); color: #fff; }
 .btn svg { width: 24px; height: 24px; fill: currentColor; pointer-events: none; }
-.click { flex: 1; height: 56px; }
+.click { flex: 1; height: 70px; }
+.click svg { width: 46px; height: 46px; fill: none; }
 .kb { width: 64px; height: 44px; align-self: center; flex: none; }
-.vol { grid-column: 3 / 5; height: 14px; display: flex; align-items: center; }
+.vol, .stat { grid-column: 1 / 3; height: 16px; display: flex; align-items: center; justify-content: center; }
 .vol div { width: 100%; height: 8px; border-radius: 4px; background: var(--btn); overflow: hidden; }
 .vol i { display: block; height: 100%; width: 0; background: var(--accent); }
 .vol.muted i { background: var(--danger); }
-.stat { grid-column: 1 / 3; height: 14px; font-size: 12px; color: var(--muted); text-align: center; line-height: 14px; }
-.gap { margin-left: 18px; }
 #kbd { position: fixed; left: -100px; top: 0; width: 20px; height: 20px; opacity: 0; font-size: 16px; border: 0; padding: 0; }
-#opts { display: none; font-size: 14px; color: var(--muted); gap: 14px; align-items: center; justify-content: space-between; }
+#opts { display: none; padding: 0 4px; font-size: 14px; color: var(--muted); gap: 14px; align-items: center; justify-content: space-between; }
 #opts label { display: flex; gap: 6px; align-items: center; }
 #opts button { all: unset; color: var(--danger); padding: 4px 6px; }
 </style>
 </head>
 <body>
-<div id="status"><span id="dot"></span><span id="stext">Starting…</span><span class="sp"></span><button id="menu" style="display:none">Options</button></div>
+<div id="hdr"><span id="title"></span><button id="menu" style="display:none">Options</button></div>
 <div id="opts"><label><input type="checkbox" id="natural"> Natural scrolling</label><button id="forget">Forget this PC</button></div>
 
 <div id="pair">
@@ -82,23 +85,27 @@ body { display: flex; flex-direction: column; height: 100dvh;
 </div>
 
 <div id="remote">
+  <div class="groups">
+    <div class="grp l">
+      <div class="stat" id="status"><span id="dot"></span><span id="stext"></span></div>
+      <button class="btn" data-key="5" aria-label="Escape, exit fullscreen"><svg viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg></button>
+      <button class="btn" data-key="16" aria-label="Fullscreen, sends F"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
+      <button class="btn" id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg></button>
+      <button class="btn" data-media="1" aria-label="Play or pause"><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M8 5v14l11-7z"/></svg><span style="margin:0 3px">/</span><svg viewBox="0 0 24 24" style="width:18px;height:18px"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></button>
+    </div>
+    <div class="grp r">
+      <div class="vol" id="vol"><div><i id="volfill"></i></div></div>
+      <button class="btn" data-vol="-1" data-repeat="1" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z"/></svg></button>
+      <button class="btn" data-vol="1" data-repeat="1" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></button>
+      <button class="btn" data-key="1" data-repeat="1" aria-label="Left arrow, rewind"><svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg></button>
+      <button class="btn" data-key="2" data-repeat="1" aria-label="Right arrow, fast forward"><svg viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg></button>
+    </div>
+  </div>
   <div id="padarea"></div>
   <div class="row">
-    <button class="btn click" id="lclick" aria-label="Left click">Left</button>
+    <button class="btn click" id="lclick" aria-label="Left click"><svg viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0V8a6 6 0 0 0-6-6zM6 10h12M12 2v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 2a6 6 0 0 0-6 6v2h6z" fill="currentColor"/></svg></button>
     <button class="btn kb" id="kbbtn" aria-label="Keyboard"><svg viewBox="0 0 24 24"><path d="M20 5H4c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm-9 3h2v2h-2V8zm0 3h2v2h-2v-2zM8 8h2v2H8V8zm0 3h2v2H8v-2zm-1 2H5v-2h2v2zm0-3H5V8h2v2zm9 7H8v-2h8v2zm0-4h-2v-2h2v2zm0-3h-2V8h2v2zm3 3h-2v-2h2v2zm0-3h-2V8h2v2z"/></svg></button>
-    <button class="btn click" id="rclick" aria-label="Right click">Right</button>
-  </div>
-  <div class="grid">
-    <div class="stat" id="stat2"></div>
-    <div class="vol" id="vol"><div><i id="volfill"></i></div></div>
-    <button class="btn" data-key="5" aria-label="Escape"><svg viewBox="0 0 24 24"><path d="M5 16h3v3h2v-5H5v2zm3-8H5v2h5V5H8v3zm6 11h2v-3h3v-2h-5v5zm2-11V5h-2v5h5V8h-3z"/></svg></button>
-    <button class="btn" data-key="16" aria-label="Fullscreen (F)"><svg viewBox="0 0 24 24"><path d="M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z"/></svg></button>
-    <button class="btn" data-vol="-1" data-repeat="1" aria-label="Volume down"><svg viewBox="0 0 24 24"><path d="M18.5 12A4.5 4.5 0 0 0 16 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM5 9v6h4l5 5V4L9 9H5z"/></svg></button>
-    <button class="btn" data-vol="1" data-repeat="1" aria-label="Volume up"><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 7.97v8.05c1.48-.73 2.5-2.25 2.5-4.02zM14 3.23v2.06c2.89.86 5 3.54 5 6.71s-2.11 5.85-5 6.71v2.06c4.01-.91 7-4.49 7-8.77s-2.99-7.86-7-8.77z"/></svg></button>
-    <button class="btn" id="mute" aria-label="Mute"><svg viewBox="0 0 24 24"><path d="M16.5 12A4.5 4.5 0 0 0 14 7.97v2.21l2.45 2.45c.03-.2.05-.41.05-.63zm2.5 0c0 .94-.2 1.82-.54 2.64l1.51 1.51A8.8 8.8 0 0 0 21 12c0-4.28-2.99-7.86-7-8.77v2.06c2.89.86 5 3.54 5 6.71zM4.27 3 3 4.27 7.73 9H3v6h4l5 5v-6.73l4.25 4.25c-.67.52-1.42.93-2.25 1.18v2.06a8.99 8.99 0 0 0 3.69-1.81L19.73 21 21 19.73l-9-9L4.27 3zM12 4 9.91 6.09 12 8.18V4z"/></svg></button>
-    <button class="btn" data-media="1" aria-label="Play or pause"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg><span>/</span><svg viewBox="0 0 24 24"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg></button>
-    <button class="btn" data-key="1" data-repeat="1" aria-label="Left arrow, rewind"><svg viewBox="0 0 24 24"><path d="M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z"/></svg></button>
-    <button class="btn" data-key="2" data-repeat="1" aria-label="Right arrow, fast forward"><svg viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg></button>
+    <button class="btn click" id="rclick" aria-label="Right click"><svg viewBox="0 0 24 24"><path d="M12 2a6 6 0 0 0-6 6v8a6 6 0 0 0 12 0V8a6 6 0 0 0-6-6zM6 10h12M12 2v8" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M12 2a6 6 0 0 1 6 6v2h-6z" fill="currentColor"/></svg></button>
   </div>
 </div>
 <div id="overlay"><div id="card"><div class="spin" id="spin"></div><h2 id="otitle"></h2><p id="obody"></p><button id="retry" style="display:none">Try again</button></div></div>
@@ -180,9 +187,10 @@ function show(which) {
   $("pair").style.display = which === "pair" ? "block" : "none";
   $("remote").style.display = which === "remote" ? "flex" : "none";
   $("menu").style.display = which === "remote" ? "" : "none";
+  $("title").textContent = which === "remote" ? pcName() : "EasyRemote";
   if (which !== "remote") $("opts").style.display = "none";
 }
-function setStatus(text, on) { $("stext").textContent = text; $("status").className = on ? "on" : ""; }
+function setStatus(text, on) { $("stext").textContent = text; $("dot").style.display = text ? "" : "none"; $("status").classList.toggle("on", !!on); }
 // like the app: the controls stay visible but dimmed, with a card in the middle
 function overlay(title, body, retry) {
   $("overlay").style.display = title ? "flex" : "none";
@@ -205,7 +213,7 @@ function connect() {
   var saved = load();
   if (!saved && !wantPairCode) { show("pair"); setStatus("Not paired", false); overlay(null); return; }
   show(saved && !wantPairCode ? "remote" : "pair");
-  if (saved && !wantPairCode) { setStatus("Connecting…", false); overlay("Connecting to " + pcName() + "…", "", false); }
+  if (saved && !wantPairCode) { setStatus("", false); overlay("Connecting to " + pcName() + "…", "", false); }
   ready = false;
   var sock;
   try { sock = new WebSocket("wss://" + location.host + "/"); } catch (e) { return failed("Cannot open a connection."); }
@@ -238,7 +246,7 @@ function onMessage(sock, m, saved) {
     ready = true;
     var s = load();
     show("remote");
-    setStatus("Connected" + (s && s.name ? " · " + s.name : ""), true);
+    setStatus("Connected", true);
     overlay(null);
     startKeepAlive();
     requestWake();
@@ -309,7 +317,6 @@ function drawVolume() {
   $("volfill").style.width = v + "%";
   $("vol").className = "vol" + (state.mute ? " muted" : "");
   $("mute").className = "btn" + (state.mute ? " danger" : "");
-  $("stat2").textContent = state.vol === null ? "" : (state.mute ? "muted" : "volume " + state.vol + "%");
 }
 
 // ------------------------------------------------------------------ buttons (fire on touch-down, optional repeat)
