@@ -38,9 +38,14 @@ body { display: flex; flex-direction: column; height: 100dvh;
 #pair button { margin-top: 12px; font-size: 18px; padding: 12px 22px; border: 0; border-radius: 12px; background: var(--accent); color: var(--accent-fg); }
 #err { color: var(--danger); min-height: 22px; margin-top: 10px; }
 #remote { display: none; flex: 1; flex-direction: column; gap: 8px; min-height: 0; }
-#overlay { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; text-align: center;
-  background: rgba(0,0,0,.35); color: #fff; font-size: 18px; z-index: 5; padding: 24px; }
-#overlay button { all: unset; display: block; margin: 14px auto 0; padding: 10px 22px; border-radius: 12px; background: var(--accent); color: var(--accent-fg); }
+#remote.dim > * { opacity: .38; }
+#overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 5; padding: 16px; touch-action: none; }
+#card { max-width: 360px; width: 100%; background: var(--bg); background: color-mix(in srgb, var(--bg) 96%, transparent); border-radius: 24px; padding: 24px; text-align: center; box-shadow: 0 2px 16px rgba(0,0,0,.25); }
+#card h2 { font-size: 22px; margin: 0 0 8px; font-weight: 600; }
+#card p { margin: 0; color: var(--fg); font-size: 15px; }
+#card button { margin-top: 20px; font: inherit; font-size: 16px; padding: 10px 24px; border: 0; border-radius: 20px; background: var(--accent); color: var(--accent-fg); }
+.spin { width: 40px; height: 40px; margin: 0 auto 16px; border-radius: 50%; border: 4px solid var(--btn); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
 #padarea { flex: 1; min-height: 120px; background: var(--pad); border-radius: 18px; touch-action: none; position: relative; }
 #padarea::after { content: "touchpad"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--muted); opacity: .35; pointer-events: none; }
 .row { display: flex; gap: 8px; }
@@ -96,7 +101,7 @@ body { display: flex; flex-direction: column; height: 100dvh;
     <button class="btn" data-key="2" data-repeat="1" aria-label="Right arrow, fast forward"><svg viewBox="0 0 24 24"><path d="m4 18 8.5-6L4 6v12zm9-12v12l8.5-6L13 6z"/></svg></button>
   </div>
 </div>
-<div id="overlay"><div><div id="otext">Connecting…</div><button id="retry" style="display:none">Reconnect</button></div></div>
+<div id="overlay"><div id="card"><div class="spin" id="spin"></div><h2 id="otitle"></h2><p id="obody"></p><button id="retry" style="display:none">Try again</button></div></div>
 <input id="kbd" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go" aria-label="Keyboard input">
 
 <script>
@@ -178,11 +183,16 @@ function show(which) {
   if (which !== "remote") $("opts").style.display = "none";
 }
 function setStatus(text, on) { $("stext").textContent = text; $("status").className = on ? "on" : ""; }
-function overlay(text, retry) {
-  $("overlay").style.display = text ? "flex" : "none";
-  $("otext").textContent = text || "";
-  $("retry").style.display = retry ? "block" : "none";
+// like the app: the controls stay visible but dimmed, with a card in the middle
+function overlay(title, body, retry) {
+  $("overlay").style.display = title ? "flex" : "none";
+  $("remote").className = title ? "dim" : "";
+  $("otitle").textContent = title || "";
+  $("obody").textContent = body || "";
+  $("spin").style.display = retry ? "none" : "block";
+  $("retry").style.display = retry ? "inline-block" : "none";
 }
+function pcName() { var s = load(); return s && s.name ? s.name : "the PC"; }
 function deviceName() {
   var ua = navigator.userAgent;
   return (/iPad/.test(ua) ? "iPad" : /iPhone/.test(ua) ? "iPhone" : /Android/.test(ua) ? "Android" : "Browser") + " (web)";
@@ -195,7 +205,7 @@ function connect() {
   var saved = load();
   if (!saved && !wantPairCode) { show("pair"); setStatus("Not paired", false); overlay(null); return; }
   show(saved && !wantPairCode ? "remote" : "pair");
-  if (saved && !wantPairCode) { setStatus("Connecting…", false); overlay("Connecting…", false); }
+  if (saved && !wantPairCode) { setStatus("Connecting…", false); overlay("Connecting to " + pcName() + "…", "", false); }
   ready = false;
   var sock;
   try { sock = new WebSocket("wss://" + location.host + "/"); } catch (e) { return failed("Cannot open a connection."); }
@@ -252,7 +262,7 @@ function lost() {
   if (closing) return;
   if ($("remote").style.display === "flex") {
     setStatus("Disconnected", false);
-    overlay("Connection lost", true);
+    overlay("Can't reach " + pcName(), "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi.", true);
     clearTimeout(retryTimer);
     retryTimer = setTimeout(function () { if (!document.hidden) connect(); }, 2500);
   } else if (wantPairCode) {
