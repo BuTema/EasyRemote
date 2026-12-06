@@ -43,7 +43,7 @@ body { display: flex; flex-direction: column; height: 100dvh;
 #overlay { position: fixed; inset: 0; display: none; align-items: center; justify-content: center; z-index: 5; padding: 16px; touch-action: none; }
 #card { max-width: 360px; width: 100%; background: var(--bg); background: color-mix(in srgb, var(--bg) 96%, transparent); border-radius: 24px; padding: 24px; text-align: center; box-shadow: 0 2px 16px rgba(0,0,0,.25); }
 #card h2 { font-size: 22px; margin: 0 0 8px; font-weight: 600; }
-#card p { margin: 0; color: var(--fg); font-size: 15px; }
+#card p { margin: 0; white-space: pre-line; word-break: break-word; color: var(--fg); font-size: 15px; }
 #card button { margin-top: 20px; font: inherit; font-size: 16px; padding: 10px 24px; border: 0; border-radius: 20px; background: var(--accent); color: var(--accent-fg); }
 .spin { width: 40px; height: 40px; margin: 0 auto 16px; border-radius: 50%; border: 4px solid var(--btn); border-top-color: var(--accent); animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -73,6 +73,13 @@ body { display: flex; flex-direction: column; height: 100dvh;
 </style>
 </head>
 <body>
+<div id="boot" style="position:fixed;left:0;right:0;top:0;padding:16px;font:14px/1.4 -apple-system,system-ui,sans-serif;color:#888;z-index:9;word-break:break-word">Loading… <span id="booterr" style="color:#d32f2f"></span></div>
+<script>
+window.onerror = function (msg, src, line, col) {
+  var e = document.getElementById("booterr");
+  if (e) e.textContent += " [" + msg + " @" + line + ":" + col + "]";
+};
+</script>
 <div id="hdr"><span id="title"></span><button id="menu" style="display:none">Options</button></div>
 <div id="opts"><label><input type="checkbox" id="natural"> Natural scrolling</label><button id="forget">Forget this PC</button></div>
 
@@ -180,7 +187,7 @@ function normalize(code) {
 }
 
 // ------------------------------------------------------------------ connection
-var ws = null, ready = false, wantPairCode = null, retryTimer = null, keepTimer = null, wake = null, closing = false;
+var wsDiag = "", ws = null, ready = false, wantPairCode = null, retryTimer = null, keepTimer = null, wake = null, closing = false;
 var state = { vol: null, mute: false };
 
 function show(which) {
@@ -224,7 +231,15 @@ function connect() {
     var m; try { m = JSON.parse(ev.data); } catch (e) { return; }
     onMessage(sock, m, saved);
   };
-  sock.onclose = function () { if (ws === sock) lost(); };
+  var opened = false;
+  sock.onopen = function () { opened = true; };
+  sock.onclose = function (ev) {
+    if (ws !== sock) return;
+    if (!opened) wsDiag = "The secure connection could not be opened (code " + (ev && ev.code) + "). " +
+      (/iPhone|iPad/.test(navigator.userAgent) ? "Safari on iPhone can refuse WebSocket connections to a certificate it does not trust. " : "") +
+      "Page: " + location.host + ", secure context: " + (window.isSecureContext ? "yes" : "no") + ".";
+    lost();
+  };
   sock.onerror = function () {};
 }
 
@@ -270,12 +285,12 @@ function lost() {
   if (closing) return;
   if ($("remote").style.display === "flex") {
     setStatus("Disconnected", false);
-    overlay("Can't reach " + pcName(), "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi.", true);
+    overlay("Can't reach " + pcName(), "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi." + (wsDiag ? "\n" + wsDiag : ""), true);
     clearTimeout(retryTimer);
     retryTimer = setTimeout(function () { if (!document.hidden) connect(); }, 2500);
   } else if (wantPairCode) {
     wantPairCode = null;
-    fail("Could not reach the PC. Is the agent running?");
+    fail((wsDiag || "Could not reach the PC.") + " Is the agent running?");
   }
 }
 function startKeepAlive() {
@@ -453,6 +468,7 @@ $("forget").addEventListener("click", function () {
   // the link printed by `easyremote pair` carries the code in the part after #, which is never sent over the network
   var h = (location.hash || "").replace(/^#/, "");
   if (h) { try { history.replaceState(null, "", location.pathname); } catch (e) {} }
+  var boot = $("boot"); if (boot && !$("booterr").textContent) boot.style.display = "none";
   if (h && normalize(h).length === 16) { startPair(h); return; }
   connect();
 })();
