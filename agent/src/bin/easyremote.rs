@@ -30,6 +30,12 @@ fn main() {
     std::process::exit(code);
 }
 
+/// The name other devices on the network can use for this PC (`<hostname>.local`).
+fn mdns_name() -> String {
+    let h = gethostname::gethostname().to_string_lossy().trim().to_lowercase().replace(' ', "-");
+    if h.is_empty() { "pc".to_string() } else { h }
+}
+
 fn run(args: &[String]) -> Result<(), String> {
     let dir = config::dir();
     let cmd = args.first().map(|s| s.as_str()).unwrap_or("help");
@@ -51,6 +57,13 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("No camera? Choose \"Enter code\" and type:");
             println!("    Code:  {}", pairing::group(&secret));
             println!("    Address: {}:{}", host, cfg.port);
+            println!();
+            let code = pairing::group(&secret);
+            println!("No app (iPhone, or any phone with a browser)? Open this link on the phone, same Wi-Fi:");
+            println!("    https://{}:{}/#{}", host, cfg.port, code);
+            println!("The browser warns about the certificate (it is this PC's own): choose Show Details / Advanced and continue.");
+            println!("On iPhone then use Share → Add to Home Screen. If the PC's address keeps changing, pair using this link instead:");
+            println!("    https://{}.local:{}/#{}", mdns_name(), cfg.port, code);
             println!();
             println!(
                 "Valid for {} minutes, one phone. Make sure the agent is running (`easyremote autostart on`).",

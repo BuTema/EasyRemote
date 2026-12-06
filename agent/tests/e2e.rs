@@ -287,3 +287,37 @@ async fn unsupported_protocol_version() {
     send_json(&mut ws, serde_json::json!({"t":"auth","v":99,"id":"a","token":"b"})).await;
     assert_eq!(next_json(&mut ws).await["code"], "version");
 }
+
+/// The browser remote: a plain HTTPS GET on the same port returns the page with the certificate fingerprint in it,
+/// unknown paths give 404, and WebSocket upgrades keep working on the same port.
+#[tokio::test]
+async fn serves_the_browser_page_on_the_same_port() {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let env = start().await;
+    let get = |path: &'static str| {
+        let addr = env.addr;
+        let pin = env.fingerprint.clone();
+        async move {
+            let cfg = ClientConfig::builder_with_provider(Arc::new(default_provider()))
+                .with_safe_default_protocol_versions()
+                .unwrap()
+                .dangerous()
+                .with_custom_certificate_verifier(Arc::new(Pinned { fingerprint: pin }))
+                .with_no_client_auth();
+            let tcp = TcpStream::connect(addr).await.unwrap();
+            let mut tls = TlsConnector::from(Arc::new(cfg)).connect(ServerName::try_from("easyremote.local").unwrap(), tcp).await.unwrap();
+            tls.write_all(format!("GET {path} HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n").as_bytes()).await.unwrap();
+            let mut out = Vec::new();
+            let _ = tokio::time::timeout(Duration::from_secs(5), tls.read_to_end(&mut out)).await;
+            String::from_utf8_lossy(&out).to_string()
+        }
+    };
+    let page = get("/").await;
+    assert!(page.starts_with("HTTP/1.1 200 OK"), "{page}");
+    assert!(page.contains(&env.fingerprint));
+    assert!(!page.contains("__FP__"));
+    assert!(get("/nope").await.starts_with("HTTP/1.1 404"));
+    // the WebSocket still works on the same port
+    let (_ws, nonce) = connect(&env, &env.fingerprint).await.unwrap();
+    assert_eq!(nonce.len(), 32);
+}
