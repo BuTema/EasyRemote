@@ -50,6 +50,7 @@ fn run(args: &[String]) -> Result<(), String> {
                     .ok_or("could not detect the LAN address; pass it with --host <ip>")?,
             };
             let secret = pairing::start(&dir).map_err(|e| e.to_string())?;
+            let running = autostart::ensure_running(cfg.port);
             let uri = pairing::uri(&host, cfg.port, &id.fingerprint, &secret, &cfg.name);
             println!("{}", pairing::qr(&uri));
             println!("In the EasyRemote app on your phone: Add PC → scan this QR code.");
@@ -65,10 +66,11 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("On iPhone then use Share → Add to Home Screen. If the PC's address keeps changing, pair using this link instead:");
             println!("    https://{}.local:{}/#{}", mdns_name(), cfg.port, code);
             println!();
-            println!(
-                "Valid for {} minutes, one phone. Make sure the agent is running (`easyremote autostart on`).",
-                pairing::WINDOW_SECS / 60
-            );
+            println!("Valid for {} minutes, one phone.", pairing::WINDOW_SECS / 60);
+            if !running {
+                println!();
+                println!("WARNING: the agent still is not running, so phones cannot connect. Run `easyremote autostart on`, then look at {} for the reason.", dir.join("agent.log").display());
+            }
             Ok(())
         }
         "devices" => {
@@ -98,6 +100,7 @@ fn run(args: &[String]) -> Result<(), String> {
             );
             println!("Fingerprint:  {}", id.fingerprint);
             println!("Build:        {} ({})", easyremote::build_id(), env!("CARGO_PKG_VERSION"));
+            println!("Agent:        {}", if autostart::is_running(cfg.port) { "running" } else { "NOT running (start it: easyremote autostart on)" });
             println!("Paired:       {}", config::load_devices(&dir).len());
             println!("Pairing open: {}", if pairing::is_open(&dir) { "yes" } else { "no" });
             println!("Config dir:   {}", dir.display());

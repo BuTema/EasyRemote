@@ -133,21 +133,34 @@ pub fn enable() -> Result<String, String> {
         let _ = Command::new("pkill").args(["-x", "easyremoted"]).output();
         std::thread::sleep(std::time::Duration::from_millis(400));
     }
-    let started = Command::new("setsid")
-        .arg("-f")
-        .arg(&daemon)
-        .stdin(std::process::Stdio::null())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::null())
-        .status()
-        .map(|s| s.success())
-        .unwrap_or(false)
-        || Command::new(&daemon)
+    let started = if crate::hostenv::in_flatpak() {
+        // A process started inside the sandbox dies with it as soon as this command ends, so the agent is
+        // started on the host as its own Flatpak instance.
+        crate::hostenv::host_command("setsid")
+            .args(["-f", "flatpak", "run", "--command=easyremoted", &crate::hostenv::flatpak_id()])
             .stdin(std::process::Stdio::null())
             .stdout(std::process::Stdio::null())
             .stderr(std::process::Stdio::null())
-            .spawn()
-            .is_ok();
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    } else {
+        Command::new("setsid")
+            .arg("-f")
+            .arg(&daemon)
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+            || Command::new(&daemon)
+                .stdin(std::process::Stdio::null())
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .spawn()
+                .is_ok()
+    };
     Ok(if started {
         "EasyRemote is running now and will start every time you log in.".to_string()
     } else {
@@ -177,4 +190,28 @@ pub fn enable() -> Result<String, String> {
 #[cfg(not(any(windows, target_os = "linux")))]
 pub fn disable() -> Result<String, String> {
     Err("autostart is only implemented for Windows and Linux".into())
+}
+
+/// Whether an agent is accepting connections on `port` on this PC.
+pub fn is_running(port: u16) -> bool {
+    std::net::TcpStream::connect_timeout(&std::net::SocketAddr::from(([127, 0, 0, 1], port)), std::time::Duration::from_millis(400)).is_ok()
+}
+
+/// Starts the agent if it is not running and waits a few seconds for it to listen. Returns whether it is.
+pub fn ensure_running(port: u16) -> bool {
+    if is_running(port) {
+        return true;
+    }
+    println!("The agent is not running; starting it ...");
+    match enable() {
+        Ok(m) => println!("{m}"),
+        Err(e) => println!("Could not start it: {e}"),
+    }
+    for _ in 0..20 {
+        if is_running(port) {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(300));
+    }
+    false
 }
