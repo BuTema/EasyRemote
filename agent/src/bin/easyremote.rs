@@ -65,6 +65,10 @@ fn run(args: &[String]) -> Result<(), String> {
             println!("The browser warns about the certificate (it is this PC's own): choose Show Details / Advanced and continue.");
             println!("On iPhone then use Share → Add to Home Screen. If the PC's address keeps changing, pair using this link instead:");
             println!("    https://{}.local:{}/#{}", mdns_name(), cfg.port, code);
+            if let Some(ts) = discovery::tailscale_ip() {
+                println!("Away from home (Tailscale is on this PC), the same link through Tailscale:");
+                println!("    https://{}:{}/#{}", ts, cfg.port, code);
+            }
             println!();
             println!("Valid for {} minutes, one phone.", pairing::WINDOW_SECS / 60);
             if !running {
@@ -98,6 +102,10 @@ fn run(args: &[String]) -> Result<(), String> {
                 discovery::local_ip().map(|i| i.to_string()).unwrap_or_else(|| "?".into()),
                 cfg.port
             );
+            match discovery::tailscale_ip() {
+                Some(ip) => println!("Tailscale:    {}:{} (remote access)", ip, cfg.port),
+                None => println!("Tailscale:    not detected (install it on this PC for access from other networks)"),
+            }
             println!("Fingerprint:  {}", id.fingerprint);
             println!("Build:        {} ({})", easyremote::build_id(), env!("CARGO_PKG_VERSION"));
             println!("Agent:        {}", if autostart::is_running(cfg.port) { "running" } else { "NOT running (start it: easyremote autostart on)" });

@@ -59,7 +59,7 @@ The phone stores `id`, `token`, the fingerprint and the PC name. The agent store
 
 ### Result
 
-On success the server sends `{"t":"ready","build":"<agent build id>"}` (`build` is absent in agents older than the one that introduced it; a phone may treat that as "agent out of date") and then, if it can read the audio state, `{"t":"state","vol":45,"mute":false}`.
+On success the server sends `{"t":"ready","build":"<agent build id>","addrs":["192.168.1.5","100.101.102.103"]}` (`build` is absent in agents older than the one that introduced it; a phone may treat that as "agent out of date"). `addrs` lists the IPv4 addresses the PC can be reached on, at the same port: local-network (private-range) addresses first, then a Tailscale address (100.64.0.0/10) if Tailscale is running. Loopback, link-local and container/VM interfaces are left out. The field is absent in older agents, and older phones ignore it. The phone stores the addresses so that it can reach the PC from another network (for instance over Tailscale) without pairing again; it still verifies the pinned certificate fingerprint on every connection, whichever address was used. After `ready`, if the PC can read the audio state, it sends if it can read the audio state, `{"t":"state","vol":45,"mute":false}`.
 
 On failure the server sends and closes:
 

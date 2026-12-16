@@ -247,7 +247,7 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
         }
     }
 
-    tx.send(Message::text(format!(r#"{{"t":"ready","build":"{}"}}"#, crate::build_id()))).await.map_err(|e| e.to_string())?;
+    tx.send(Message::text(ready_json())).await.map_err(|e| e.to_string())?;
     let _conn = ConnGuard::new();
 
     // state updates (volume) are produced on the input thread and forwarded here
@@ -402,5 +402,23 @@ mod web_tests {
         assert!(!is_ws_upgrade(page));
         assert_eq!(request_path(page).as_deref(), Some("/"));
         assert_eq!(request_path(b"POST / HTTP/1.1\r\n\r\n"), None);
+    }
+}
+
+/// `{"t":"ready","build":"...","addrs":["192.168.1.5","100.101.102.103"]}`: the addresses let the phone
+/// remember how else to reach this PC (for instance over Tailscale). Older phones ignore the field.
+fn ready_json() -> String {
+    let addrs: Vec<String> = crate::discovery::host_addresses().iter().map(|a| a.ip.to_string()).collect();
+    serde_json::json!({"t": "ready", "build": crate::build_id(), "addrs": addrs}).to_string()
+}
+
+#[cfg(test)]
+mod ready_tests {
+    #[test]
+    fn ready_is_valid_json_with_addrs() {
+        let v: serde_json::Value = serde_json::from_str(&super::ready_json()).unwrap();
+        assert_eq!(v["t"], "ready");
+        assert!(v["build"].is_string());
+        assert!(v["addrs"].is_array());
     }
 }
