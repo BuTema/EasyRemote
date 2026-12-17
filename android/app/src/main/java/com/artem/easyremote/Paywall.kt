@@ -7,6 +7,9 @@ import kotlinx.coroutines.flow.StateFlow
  * Paid-PC limit. The first PC is free; every additional PC needs one purchase ("credit") that is
  * spent when that PC has been paired successfully. Only the Google Play build enforces this
  * (see src/play); the direct/GitHub build uses [NoPaywall].
+ *
+ * Remote access (connecting to a PC outside the local network, e.g. through Tailscale) is a separate
+ * monthly subscription, [PaywallState.remoteAllowed]. The direct build always allows it.
  */
 data class PaywallState(
     /** false = no limit at all (direct build) */
@@ -19,6 +22,8 @@ data class PaywallState(
     val message: String? = null,
     /** may connect to a PC through addresses outside the local network (Tailscale etc.); true = no limit */
     val remoteAllowed: Boolean = true,
+    /** localized monthly price of the remote-access subscription; null until loaded */
+    val remotePrice: String? = null,
 )
 
 interface Paywall {
@@ -29,6 +34,9 @@ interface Paywall {
 
     /** Start the Google Play purchase sheet for one extra-PC credit. */
     fun buy(activity: Activity)
+
+    /** Start the Google Play subscription sheet for remote access. */
+    fun subscribeRemote(activity: Activity)
 
     /** Spend one credit after an extra PC has been paired. */
     fun consumeOne()

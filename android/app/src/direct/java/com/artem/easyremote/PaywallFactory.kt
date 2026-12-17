@@ -10,6 +10,7 @@ private object NoPaywall : Paywall {
     override val state: StateFlow<PaywallState> = MutableStateFlow(PaywallState(enabled = false))
     override fun refresh() {}
     override fun buy(activity: Activity) {}
+    override fun subscribeRemote(activity: Activity) {}
     override fun consumeOne() {}
 }
 

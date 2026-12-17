@@ -76,6 +76,13 @@ import com.artem.easyremote.TouchMode
 fun RemoteScreen(vm: AppViewModel, pc: Pc) {
     val c = vm.controller
     val state by c.state.collectAsState()
+    val wall by vm.paywall.state.collectAsState()
+    val activity = LocalContext.current.findActivity()
+    // subscribed while looking at "not on this network": connect right away
+    LaunchedEffect(wall.remoteAllowed) {
+        val st = state
+        if (wall.remoteAllowed && st is ConnState.Failed && st.kind == FailKind.RemoteLocked) vm.openRemote(pc)
+    }
     val volume by c.volume.collectAsState()
     val agentBuild by c.agentBuild.collectAsState()
     val natural by vm.settings.naturalScroll.collectAsState()
@@ -175,7 +182,14 @@ fun RemoteScreen(vm: AppViewModel, pc: Pc) {
                         },
                 )
                 Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                    ConnectionPanel(pc, state, onRetry = { vm.openRemote(pc) }, onForget = { vm.forget(pc) })
+                    ConnectionPanel(
+                        pc, state,
+                        onRetry = { vm.openRemote(pc) },
+                        onForget = { vm.forget(pc) },
+                        remotePrice = wall.remotePrice,
+                        subscribing = wall.busy,
+                        onSubscribe = { activity?.let { vm.paywall.subscribeRemote(it) } },
+                    )
                 }
             }
         }
@@ -248,7 +262,15 @@ private fun OutdatedAgentNotice() {
 }
 
 @Composable
-private fun ConnectionPanel(pc: Pc, state: ConnState, onRetry: () -> Unit, onForget: () -> Unit) {
+private fun ConnectionPanel(
+    pc: Pc,
+    state: ConnState,
+    onRetry: () -> Unit,
+    onForget: () -> Unit,
+    remotePrice: String?,
+    subscribing: Boolean,
+    onSubscribe: () -> Unit,
+) {
     Column(
         Modifier
             .widthIn(max = 360.dp)
@@ -267,8 +289,8 @@ private fun ConnectionPanel(pc: Pc, state: ConnState, onRetry: () -> Unit, onFor
                         "${pc.name} presented a different security certificate. If you did not reinstall or reset EasyRemote on it, " +
                         "do not continue: someone on the network may be pretending to be your PC."
                     FailKind.RemoteLocked -> "${pc.name} is not on this network" to
-                        "It does not answer on your Wi-Fi. Connecting from another network (Remote access) is part of the " +
-                        "Google Play version's subscription."
+                        "It does not answer on your Wi-Fi. To control it from another network, subscribe to Remote access " +
+                        "(it works through Tailscale, see Settings). If you are at home, check that the PC is on and the agent is running."
                     FailKind.Network -> "Can't reach ${pc.name}" to
                         "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi.\n(${state.message})"
                 }
@@ -277,7 +299,15 @@ private fun ConnectionPanel(pc: Pc, state: ConnState, onRetry: () -> Unit, onFor
                 Text(body, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(20.dp))
                 if (state.kind == FailKind.Network || state.kind == FailKind.RemoteLocked) {
-                    Button(onClick = onRetry) { Text("Try again") }
+                    if (state.kind == FailKind.RemoteLocked) {
+                        Button(onClick = onSubscribe, enabled = !subscribing) {
+                            Text("Subscribe" + (remotePrice?.let { " – $it / month" } ?: ""))
+                        }
+                        Spacer(Modifier.size(8.dp))
+                        OutlinedButton(onClick = onRetry) { Text("Try again") }
+                    } else {
+                        Button(onClick = onRetry) { Text("Try again") }
+                    }
                 } else {
                     OutlinedButton(onClick = onForget) { Text("Forget this PC") }
                 }

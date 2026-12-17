@@ -68,6 +68,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 "Rewind, pause and volume in the notification and on the lock screen while connected. Keeps the connection while the app is in the background.",
                 player,
             ) { s.setPlayerNotification(it) }
+            RemoteAccessSection(vm)
             AboutSection(vm)
         }
     }

@@ -158,6 +158,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun showSettings() {
+        paywall.refresh()
         _screen.value = Screen.Settings
     }
 
@@ -184,7 +185,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         updater.checkIfDue()
         discovery.start()
         startProbing()
-        if (_screen.value is Screen.Add) paywall.refresh() // e.g. back from the purchase sheet
+        paywall.refresh() // purchases and subscription may have changed (e.g. back from the purchase sheet)
         val s = _screen.value
         if (s is Screen.Remote) {
             // with the player running the connection was kept: do not restart it
