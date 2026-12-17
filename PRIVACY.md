@@ -1,6 +1,6 @@
 # EasyRemote privacy policy
 
-_Last updated: 2026-11-08_
+_Last updated: 2026-12-17_
 
 EasyRemote lets you control your own computer from your phone over your local network.
 
@@ -9,6 +9,8 @@ EasyRemote lets you control your own computer from your phone over your local ne
 **What the app stores, on your phone only:** the paired computers (name, address, certificate fingerprint and a pairing token) and your settings. You can remove a computer in the app, and uninstalling the app deletes everything.
 
 **What the app sends:** touchpad movements, key presses, volume and media commands, directly from your phone to the EasyRemote agent on your own computer, over an encrypted (TLS) connection on your Wi-Fi. The connection only works with a computer you paired with.
+
+**Remote access (optional):** if you install Tailscale (a separate app with its own account and privacy policy) you can also reach your computer from other networks. EasyRemote still only talks directly to your computer, over the same encrypted connection; the data does not pass through any EasyRemote server. The app stores the extra addresses of your computer (home network and Tailscale) on your phone. In the Google Play version, extra computers and the remote-access subscription are bought through Google Play; Google handles payments and the developer receives no payment details from you.
 
 **Permissions:** Internet and network state (to reach your computer on the local network), and wake lock (to keep Wi-Fi in low-latency mode while the remote screen is open, so the pointer moves smoothly; it is released when you leave the screen). The QR scanner is provided by Google Play services and the app itself does not access the camera or any photos.
 
