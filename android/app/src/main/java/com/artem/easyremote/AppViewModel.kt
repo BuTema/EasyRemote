@@ -58,7 +58,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         .retryOnConnectionFailure(false)
         .build()
 
-    val controller = RemoteController(viewModelScope, http, store, discovery) { _pcs.value = store.all() }
+    val controller = RemoteController(
+        viewModelScope, http, store, discovery,
+        remoteAllowed = { paywall.state.value.remoteAllowed },
+    ) { _pcs.value = store.all() }
 
     // ------------------------------------------------------------------ player notification
 
@@ -121,16 +124,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun reachable(pc: Pc): Boolean = withContext(Dispatchers.IO) {
-        val targets = buildList {
-            discovery.found.value[pc.shortId]?.let { add(it.host to it.port) }
-            add(pc.host to pc.port)
-        }.distinct()
-        targets.any { (host, port) ->
-            try {
-                Socket().use { it.connect(InetSocketAddress(host, port), 1_200); true }
-            } catch (e: Exception) {
-                false
-            }
+        val seen = discovery.found.value[pc.shortId]?.let { Addr.Target(it.host, it.port) }
+        val targets = Addr.plan(pc, seen, paywall.state.value.remoteAllowed).targets
+        coroutineScope {
+            targets.map { t ->
+                async {
+                    try {
+                        Socket().use { it.connect(InetSocketAddress(t.host, t.port), 1_500); true }
+                    } catch (e: Exception) {
+                        false
+                    }
+                }
+            }.awaitAll().any { it }
         }
     }
 
@@ -247,6 +252,10 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     private fun startPair(host: String, port: Int, secret: String, pinned: String?) {
         if (_pair.value == PairUi.Working) return
         val wall = paywall.state.value
+        if (!wall.remoteAllowed && !Addr.isLocal(host)) {
+            _pair.value = PairUi.Error("Pair while the phone and the PC are on the same Wi-Fi. $host is not on your local network.")
+            return
+        }
         val before = _pcs.value
         if (PairPolicy.needsCredit(wall.enabled, before, pinned) && wall.credits < 1) {
             _pair.value = PairUi.Error(
@@ -273,7 +282,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                     if (p == null || out.seenFingerprint.isEmpty()) {
                         _pair.value = PairUi.Error("The PC did not complete pairing.")
                     } else {
-                        val pc = Pc(out.seenFingerprint, p.name, host, port, p.id, p.token)
+                        val pc = Addr.learned(Pc(out.seenFingerprint, p.name, host, port, p.id, p.token), host, port, out.addrs)
                         // spend a credit only if this really was an additional PC
                         val charged = PairPolicy.needsCredit(wall.enabled, before, pc.fingerprint)
                         store.save(pc)

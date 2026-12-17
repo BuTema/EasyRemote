@@ -266,6 +266,9 @@ private fun ConnectionPanel(pc: Pc, state: ConnState, onRetry: () -> Unit, onFor
                     FailKind.CertChanged -> "The PC's identity changed" to
                         "${pc.name} presented a different security certificate. If you did not reinstall or reset EasyRemote on it, " +
                         "do not continue: someone on the network may be pretending to be your PC."
+                    FailKind.RemoteLocked -> "${pc.name} is not on this network" to
+                        "It does not answer on your Wi-Fi. Connecting from another network (Remote access) is part of the " +
+                        "Google Play version's subscription."
                     FailKind.Network -> "Can't reach ${pc.name}" to
                         "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi.\n(${state.message})"
                 }
@@ -273,7 +276,7 @@ private fun ConnectionPanel(pc: Pc, state: ConnState, onRetry: () -> Unit, onFor
                 Spacer(Modifier.size(8.dp))
                 Text(body, style = MaterialTheme.typography.bodyMedium, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(20.dp))
-                if (state.kind == FailKind.Network) {
+                if (state.kind == FailKind.Network || state.kind == FailKind.RemoteLocked) {
                     Button(onClick = onRetry) { Text("Try again") }
                 } else {
                     OutlinedButton(onClick = onForget) { Text("Forget this PC") }

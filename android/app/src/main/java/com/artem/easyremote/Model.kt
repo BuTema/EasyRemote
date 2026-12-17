@@ -17,12 +17,33 @@ data class Pc(
     /** Id this phone received from the PC when pairing. */
     val deviceId: String,
     val token: String,
+    /** Other known addresses (home network, Tailscale), reported by the PC itself; see [Addr]. */
+    val addrs: List<String> = emptyList(),
 ) {
     /** The `id` advertised in the mDNS TXT record. */
     val shortId: String get() = fingerprint.take(16)
 }
 
 data class VolumeInfo(val percent: Int, val muted: Boolean)
+
+fun pcToJson(pc: Pc): JSONObject = JSONObject()
+    .put("fp", pc.fingerprint)
+    .put("name", pc.name)
+    .put("host", pc.host)
+    .put("port", pc.port)
+    .put("did", pc.deviceId)
+    .put("token", pc.token)
+    .put("addrs", JSONArray(pc.addrs))
+
+fun pcFromJson(o: JSONObject): Pc = Pc(
+    fingerprint = o.getString("fp"),
+    name = o.getString("name"),
+    host = o.getString("host"),
+    port = o.getInt("port"),
+    deviceId = o.getString("did"),
+    token = o.getString("token"),
+    addrs = o.optJSONArray("addrs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+)
 
 class PcStore(context: Context) {
     private val prefs = context.getSharedPreferences("pcs", Context.MODE_PRIVATE)
@@ -32,17 +53,7 @@ class PcStore(context: Context) {
         val text = prefs.getString("list", null) ?: return emptyList()
         return try {
             val arr = JSONArray(text)
-            (0 until arr.length()).map { i ->
-                val o = arr.getJSONObject(i)
-                Pc(
-                    fingerprint = o.getString("fp"),
-                    name = o.getString("name"),
-                    host = o.getString("host"),
-                    port = o.getInt("port"),
-                    deviceId = o.getString("did"),
-                    token = o.getString("token"),
-                )
-            }
+            (0 until arr.length()).map { i -> pcFromJson(arr.getJSONObject(i)) }
         } catch (e: JSONException) {
             emptyList()
         }
@@ -51,17 +62,7 @@ class PcStore(context: Context) {
     @Synchronized
     private fun write(list: List<Pc>) {
         val arr = JSONArray()
-        for (pc in list) {
-            arr.put(
-                JSONObject()
-                    .put("fp", pc.fingerprint)
-                    .put("name", pc.name)
-                    .put("host", pc.host)
-                    .put("port", pc.port)
-                    .put("did", pc.deviceId)
-                    .put("token", pc.token)
-            )
-        }
+        for (pc in list) arr.put(pcToJson(pc))
         prefs.edit().putString("list", arr.toString()).apply()
     }
 
@@ -71,9 +72,10 @@ class PcStore(context: Context) {
     @Synchronized
     fun remove(fingerprint: String) = write(all().filter { it.fingerprint != fingerprint })
 
+    /** Replace the stored addresses of one PC (after a successful connection). */
     @Synchronized
-    fun updateAddress(fingerprint: String, host: String, port: Int) =
-        write(all().map { if (it.fingerprint == fingerprint) it.copy(host = host, port = port) else it })
+    fun updateAddresses(updated: Pc) =
+        write(all().map { if (it.fingerprint == updated.fingerprint) it.copy(host = updated.host, port = updated.port, addrs = updated.addrs) else it })
 }
 
 class SettingsStore(context: Context) {

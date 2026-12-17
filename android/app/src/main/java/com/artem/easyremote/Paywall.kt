@@ -17,6 +17,8 @@ data class PaywallState(
     val price: String? = null,
     val busy: Boolean = false,
     val message: String? = null,
+    /** may connect to a PC through addresses outside the local network (Tailscale etc.); true = no limit */
+    val remoteAllowed: Boolean = true,
 )
 
 interface Paywall {

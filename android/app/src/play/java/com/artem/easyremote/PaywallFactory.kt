@@ -25,7 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
  * consumed nor acknowledged after 3 days.)
  */
 private class PlayPaywall(context: Context) : Paywall, PurchasesUpdatedListener {
-    private val _state = MutableStateFlow(PaywallState(enabled = true))
+    private val _state = MutableStateFlow(PaywallState(enabled = true, remoteAllowed = false))
     override val state: StateFlow<PaywallState> = _state
 
     private var details: ProductDetails? = null

@@ -13,7 +13,8 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 
-enum class FailKind { Network, NotPaired, CertChanged }
+/** [RemoteLocked]: the PC is not on this network and its other addresses need remote access (Play build). */
+enum class FailKind { Network, NotPaired, CertChanged, RemoteLocked }
 
 sealed interface ConnState {
     data object Idle : ConnState
@@ -32,6 +33,8 @@ class RemoteController(
     private val http: OkHttpClient,
     private val store: PcStore,
     private val discovery: Discovery,
+    /** Whether addresses outside the local network may be used (remote-access entitlement). */
+    private val remoteAllowed: () -> Boolean,
     private val onAddressChanged: () -> Unit,
 ) {
     private val _state = MutableStateFlow<ConnState>(ConnState.Idle)
@@ -80,26 +83,25 @@ class RemoteController(
         val port: Int,
     )
 
-    private fun candidates(pc: Pc): List<Pair<String, Int>> {
-        val list = ArrayList<Pair<String, Int>>()
-        discovery.found.value[pc.shortId]?.let { list.add(it.host to it.port) }
-        val saved = pc.host to pc.port
-        if (saved !in list) list.add(saved)
-        return list
+    private fun plan(pc: Pc): Addr.Plan {
+        val seen = discovery.found.value[pc.shortId]?.let { Addr.Target(it.host, it.port) }
+        return Addr.plan(pc, seen, remoteAllowed())
     }
 
     private fun authMessage(pc: Pc): String =
         JSONObject().put("t", "auth").put("v", Proto.VERSION).put("id", pc.deviceId).put("token", pc.token).toString()
 
-    private suspend fun attempt(pc: Pc): Attempt? {
+    private suspend fun attempt(pc: Pc, targets: List<Addr.Target>): Attempt? {
         var last: Attempt? = null
-        for ((host, port) in candidates(pc)) {
+        for ((i, t) in targets.withIndex()) {
             val closed = CompletableDeferred<String>()
             val s = WsSession(http)
             s.onState = { vol, mute -> _volume.value = VolumeInfo(vol, mute) }
             s.onClosed = { closed.complete(it) }
-            val out = s.open(host, port, pc.fingerprint) { _, _ -> authMessage(pc) }
-            val a = Attempt(out, s, closed, host, port)
+            // an address that does not answer quickly must not hold up the next one
+            val quick = i < targets.lastIndex
+            val out = s.open(t.host, t.port, pc.fingerprint, quick) { _, _ -> authMessage(pc) }
+            val a = Attempt(out, s, closed, t.host, t.port)
             if (out !is Outcome.Failed) return a
             s.close()
             last = a
@@ -113,11 +115,16 @@ class RemoteController(
         var failures = 0
         while (true) {
             _state.value = ConnState.Connecting(failures + 1)
-            val a = attempt(pc)
+            val plan = plan(pc)
+            val a = attempt(pc, plan.targets)
             if (a == null) {
                 failures++
                 if (failures >= MAX_FAILURES) {
-                    _state.value = ConnState.Failed("no address known", FailKind.Network)
+                    _state.value = if (plan.locked) {
+                        ConnState.Failed("The PC is not on this network.", FailKind.RemoteLocked)
+                    } else {
+                        ConnState.Failed("no address known", FailKind.Network)
+                    }
                     return
                 }
                 delay(1_000)
@@ -125,9 +132,10 @@ class RemoteController(
             }
             when (val out = a.outcome) {
                 is Outcome.Ready -> {
-                    if (a.host != pc.host || a.port != pc.port) {
-                        pc = pc.copy(host = a.host, port = a.port)
-                        store.updateAddress(pc.fingerprint, a.host, a.port)
+                    val updated = Addr.learned(pc, a.host, a.port, out.addrs)
+                    if (updated != pc) {
+                        pc = updated
+                        store.updateAddresses(pc)
                         onAddressChanged()
                     }
                     session = a.session
@@ -160,7 +168,11 @@ class RemoteController(
                     }
                     failures++
                     if (failures >= MAX_FAILURES) {
-                        _state.value = ConnState.Failed(out.error, FailKind.Network)
+                        _state.value = if (plan.locked) {
+                            ConnState.Failed("The PC is not on this network.", FailKind.RemoteLocked)
+                        } else {
+                            ConnState.Failed(out.error, FailKind.Network)
+                        }
                         return
                     }
                     delay(minOf(failures * 800L, 3_000L))

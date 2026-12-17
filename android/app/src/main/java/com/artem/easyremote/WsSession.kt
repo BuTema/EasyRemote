@@ -56,7 +56,7 @@ data class PairedInfo(val id: String, val token: String, val name: String)
 
 sealed interface Outcome {
     /** Handshake finished; [paired] is set when this was a pairing. */
-    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null) : Outcome
+    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null, val addrs: List<String> = emptyList()) : Outcome
 
     /** The PC answered with an error message (wrong code, unknown token, ...). */
     data class Rejected(val code: String, val message: String) : Outcome
@@ -90,6 +90,8 @@ class WsSession(private val base: OkHttpClient) {
         host: String,
         port: Int,
         pinned: String?,
+        /** Give up on this address sooner: used when other addresses are still to be tried. */
+        quick: Boolean = false,
         firstMessage: (nonce: String, seenFingerprint: String) -> String,
     ): Outcome {
         val url = try {
@@ -104,6 +106,7 @@ class WsSession(private val base: OkHttpClient) {
             base.newBuilder()
                 .sslSocketFactory(ctx.socketFactory, trust)
                 .hostnameVerifier { _, _ -> true } // identity is the pinned fingerprint, not a host name
+                .apply { if (quick) connectTimeout(QUICK_CONNECT_MS, java.util.concurrent.TimeUnit.MILLISECONDS) }
                 .build()
         } catch (e: Exception) {
             return Outcome.Failed("TLS setup failed: ${e.message}")
@@ -132,7 +135,9 @@ class WsSession(private val base: OkHttpClient) {
                     "paired" -> paired = PairedInfo(j.optString("id"), j.optString("token"), j.optString("name"))
                     "ready" -> {
                         readyDone = true
-                        result.complete(Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }))
+                        result.complete(
+                            Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }, parseAddrs(j))
+                        )
                     }
                     "state" -> onState?.invoke(j.optInt("vol"), j.optBoolean("mute"))
                     "error" -> {
@@ -172,7 +177,7 @@ class WsSession(private val base: OkHttpClient) {
 
         ws = client.newWebSocket(Request.Builder().url(url).build(), listener)
         return try {
-            withTimeout(12_000) { result.await() }
+            withTimeout(if (quick) QUICK_HANDSHAKE_MS else 12_000) { result.await() }
         } catch (e: TimeoutCancellationException) {
             close()
             Outcome.Failed("timed out")
@@ -180,6 +185,11 @@ class WsSession(private val base: OkHttpClient) {
             close()
             throw e
         }
+    }
+
+    private companion object {
+        const val QUICK_CONNECT_MS = 1_500L
+        const val QUICK_HANDSHAKE_MS = 4_000L
     }
 
     fun sendBinary(bytes: ByteArray): Boolean = ws?.send(bytes.toByteString()) ?: false
@@ -193,4 +203,10 @@ class WsSession(private val base: OkHttpClient) {
         ws?.cancel()
         ws = null
     }
+}
+
+/** `addrs` of the ready frame: the PC's own addresses (absent in old agents). */
+fun parseAddrs(ready: JSONObject): List<String> {
+    val a = ready.optJSONArray("addrs") ?: return emptyList()
+    return (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
 }
