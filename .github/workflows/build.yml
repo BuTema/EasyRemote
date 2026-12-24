@@ -141,14 +141,18 @@ jobs:
         shell: pwsh
         run: |
           $dir = Join-Path $env:RUNNER_TEMP "er-install"
-          $p = Start-Process dist/setup/EasyRemote-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$dir`"","/TASKS=" -Wait -PassThru
+          # WaitForExit, not Start-Process -Wait: -Wait also waits for the agent the installer starts, which never ends
+          $p = Start-Process dist/setup/EasyRemote-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$dir`"","/TASKS=" -PassThru
+          $p.WaitForExit()
           if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
           foreach ($f in "easyremote.exe","easyremoted.exe","unins000.exe") { if (-not (Test-Path "$dir\$f")) { throw "missing $f" } }
           & "$dir\easyremote.exe" status
           & "$dir\easyremote.exe" rename "CI test PC"
           & "$dir\easyremote.exe" devices
           Get-AuthenticodeSignature "$dir\easyremote.exe", "dist/setup/EasyRemote-Setup.exe" | Format-Table Path, Status, @{n="Signer";e={$_.SignerCertificate.Subject}} -AutoSize
-          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          Get-Process easyremoted -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path -AutoSize
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
+          $u.WaitForExit()
           if ($u.ExitCode -ne 0) { throw "uninstaller exit code $($u.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
