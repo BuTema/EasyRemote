@@ -7,7 +7,7 @@ fn main() {
     let mock = args.iter().any(|a| a == "--mock");
     let foreground = args.iter().any(|a| a == "--foreground" || a == "-f") || mock;
     if args.iter().any(|a| a == "--help" || a == "-h") {
-        println!("easyremoted [--foreground] [--mock]\n  --foreground  also log to the terminal\n  --mock        do not touch the PC, just log the events (for testing)");
+        println!("easyremoted [--foreground] [--mock] [--pair]\n  --pair        (Windows) show the pairing window of the running agent\n  --foreground  also log to the terminal\n  --mock        do not touch the PC, just log the events (for testing)");
         return;
     }
     if let Err(e) = easyremote::daemon::run(mock, foreground) {

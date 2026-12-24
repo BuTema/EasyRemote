@@ -6,7 +6,7 @@ Control your PC from your phone: touchpad, arrow keys, volume, mute, play/pause,
 EasyRemote/
 ├── agent/       PC agent, Rust (Windows + Linux). Two binaries: easyremoted (background) and easyremote (CLI)
 ├── android/     Phone app, Kotlin + Jetpack Compose
-├── packaging/   Install scripts (Windows PowerShell, Linux bash)
+├── packaging/   Packaging (Windows installer script, Linux .deb / Flatpak / install script)
 ├── PROTOCOL.md  Wire protocol (read this before changing either side)
 └── .github/workflows/build.yml   CI: tests + builds for Linux, Windows and Android
 ```
@@ -21,7 +21,7 @@ EasyRemote/
 
 ## Install
 
-**1. Get the builds.** Everything is built by GitHub Actions. Open the repository's **Releases** page → *Latest build*, which has `EasyRemote.apk` (phone), `easyremote.flatpak` (Linux, recommended), `easyremote_<version>_amd64.deb` (Mint / Ubuntu / Debian) and `easyremote-linux-x86_64.tar.gz` (other distros) and `easyremote-windows-x86_64.zip`.
+**1. Get the builds.** Everything is built by GitHub Actions. Open the repository's **Releases** page → *Latest build*, which has `EasyRemote.apk` (phone), `easyremote.flatpak` (Linux, recommended), `easyremote_<version>_amd64.deb` (Mint / Ubuntu / Debian) `easyremote-linux-x86_64.tar.gz` (other distros) and `EasyRemote-Setup.exe` (Windows).
 
 **2. Linux (Linux Mint and any other distro): Flatpak.** Mint has Flatpak built in. Download `easyremote.flatpak` from the release, then in a terminal:
 
@@ -39,7 +39,7 @@ Tip: `alias easyremote='flatpak run io.github.butema.EasyRemote'` makes the comm
 
 *Alternative for Mint / Ubuntu / Debian without Flatpak:* `sudo apt install ./easyremote_0.1.0_amd64.deb`, then `easyremote autostart on` and `easyremote pair` (the package does the host setup itself). The binary is built against glibc 2.35, so it runs on Mint 21.x and 22.x. Other distributions: use the `.tar.gz` and `./install.sh`.
 
-**3. Windows.** Unzip, right-click `install.ps1` → *Run with PowerShell* (run as administrator once if you want the firewall rule added automatically; otherwise Windows asks the first time). It installs to `%LOCALAPPDATA%\EasyRemote`, starts at login and shows a pairing QR code.
+**3. Windows.** Run `EasyRemote-Setup.exe` (one file; no administrator rights needed to install). Next → Install. It installs for your user only (`%LOCALAPPDATA%\Programs\EasyRemote`), starts EasyRemote at sign-in, and on the last page shows the pairing window with the QR code. Keep *"Let phones connect and wake this PC"* ticked: Windows then asks **once** for administrator permission to open the firewall for your home network and to switch on the network card's wake-up feature (see "Waking a sleeping PC" below). Uninstall from *Settings → Apps*; your pairings are kept. If Windows says "protected your PC" (SmartScreen): *More info → Run anyway*; see `docs/WINDOWS_SIGNING.md` for why and for the signing set-up. A PC that had the old zip + `install.ps1` is cleaned up by the installer.
 
 **4. Phone.** Install the APK, tap **+**, **Scan QR code**. Done. (No camera? Choose the manual fields and type the address and the code shown below the QR.)
 
@@ -63,9 +63,9 @@ Details: the phone keeps several addresses per PC and tries the last working one
 
 **Names:** rename a PC in the phone app (⋮ on the PC card → Rename) or on the PC (`easyremote rename <name>`, or the tray menu on Windows); the other side picks the new name up the next time the phone connects. The phone's own name (what the PC lists under *Paired phones*) is changed in the app's Settings → *This phone's name*, or on the PC with `easyremote rename-phone` / the tray menu.
 
-**Windows tray icon:** `easyremoted.exe` shows a small icon next to the clock (blue = running, green = a phone is connected). Click it for the menu: status, **Pair a phone…** (a window with the QR code), **Paired phones** (revoke one or all), **Start with Windows**, open the log / settings folder, **Quit**. After an upgrade run `easyremote autostart on` once: it restarts the agent so the new version runs.
+**Windows tray icon:** `easyremoted.exe` shows a small icon next to the clock (blue = running, green = a phone is connected). Click it for the menu: status, **Pair a phone…** (a window with the QR code), **Paired phones** (revoke one or all), **Start with Windows**, open the log / settings folder, **Quit**. Upgrades: run the new `EasyRemote-Setup.exe` (or `easyremote update --apply`); the agent is restarted for you.
 
-**Updating the agent:** run `easyremote update` to see whether a newer build exists, then `easyremote update --apply` to install it (Flatpak: `flatpak run io.github.butema.EasyRemote update --apply`). It looks at the *Latest build* release on GitHub, downloads the file that matches how you installed (Flatpak bundle, `.deb` via `dpkg` which asks for your password, or the portable tar.gz / Windows zip, whose two programs are replaced in place), checks the download against the checksum GitHub publishes, and restarts the agent. It needs `curl` (present on Linux Mint and Windows 10+). By hand it is: install the new package or Flatpak over the old one, then run `easyremote autostart on` (an agent that finds itself replaced on disk also restarts itself the next time a phone connects). `easyremote status` shows the build you have.
+**Updating the agent:** run `easyremote update` to see whether a newer build exists, then `easyremote update --apply` to install it (Flatpak: `flatpak run io.github.butema.EasyRemote update --apply`). It looks at the *Latest build* release on GitHub, downloads the file that matches how you installed (Flatpak bundle, `.deb` via `dpkg` which asks for your password, the portable tar.gz, whose two programs are replaced in place, or on Windows the new `EasyRemote-Setup.exe`, run silently in the background), checks the download against the checksum GitHub publishes, and restarts the agent. It needs `curl` (present on Linux Mint and Windows 10+). By hand it is: install the new package or Flatpak over the old one, then run `easyremote autostart on` (an agent that finds itself replaced on disk also restarts itself the next time a phone connects). `easyremote status` shows the build you have.
 
 ## Agent commands
 

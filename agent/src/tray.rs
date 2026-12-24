@@ -23,7 +23,7 @@ use ::windows::Win32::UI::Shell::{
 };
 use ::windows::Win32::UI::WindowsAndMessaging::{
     AdjustWindowRect, AppendMenuW, CreateIconIndirect, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyIcon, DestroyMenu,
-    DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos, GetMessageW, KillTimer, LoadCursorW, MessageBoxW, PostMessageW,
+    DestroyWindow, DispatchMessageW, FindWindowW, GetClientRect, GetCursorPos, GetMessageW, KillTimer, LoadCursorW, MessageBoxW, PostMessageW,
     PostQuitMessage, RegisterClassW, RegisterWindowMessageW, SetForegroundWindow, SetTimer, ShowWindow, TrackPopupMenu, TranslateMessage,
     CW_USEDEFAULT, HICON, HMENU, ICONINFO, IDC_ARROW, IDYES, MB_ICONQUESTION, MB_SETFOREGROUND, MB_YESNO, MF_CHECKED, MF_GRAYED, MF_POPUP,
     MF_SEPARATOR, MF_STRING, MENU_ITEM_FLAGS, MSG, SW_SHOW, SW_SHOWNORMAL, TPM_BOTTOMALIGN, TPM_RETURNCMD, TPM_RIGHTBUTTON, WM_APP,
@@ -36,6 +36,8 @@ use std::sync::Mutex;
 
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_AGENT_DONE: u32 = WM_APP + 2;
+/// Sent by `easyremoted.exe --pair` (the installer's last page) to the agent that is already running.
+const WM_OPEN_PAIR: u32 = WM_APP + 3;
 
 const TIMER_REFRESH: usize = 1;
 const TIMER_PAIR: usize = 2;
@@ -95,7 +97,18 @@ pub fn run(mock: bool, stderr_log: bool) -> Result<(), String> {
     unsafe {
         // One agent (and so one icon) per Windows session.
         let _single = CreateMutexW(None, false, w!("Local\\EasyRemoteAgent"));
+        let want_pair = std::env::args().any(|a| a == "--pair");
         if GetLastError() == ERROR_ALREADY_EXISTS {
+            if want_pair {
+                // ask the running agent to show its pairing window (it may still be starting: try for a few seconds)
+                for _ in 0..20 {
+                    if let Ok(h) = FindWindowW(w!("EasyRemoteTray"), PCWSTR::null()) {
+                        let _ = PostMessageW(Some(h), WM_OPEN_PAIR, WPARAM(0), LPARAM(0));
+                        break;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(300));
+                }
+            }
             return Ok(());
         }
 
@@ -104,6 +117,9 @@ pub fn run(mock: bool, stderr_log: bool) -> Result<(), String> {
             return daemon::run_agent(mock, stderr_log);
         };
 
+        if want_pair {
+            let _ = PostMessageW(Some(hwnd), WM_OPEN_PAIR, WPARAM(0), LPARAM(0));
+        }
         let hwnd_raw = hwnd.0 as isize;
         let agent = std::thread::Builder::new()
             .name("agent".into())
@@ -292,6 +308,10 @@ unsafe extern "system" fn tray_proc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
         }
         WM_AGENT_DONE => {
             let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_OPEN_PAIR => {
+            open_pair_window();
             LRESULT(0)
         }
         WM_DESTROY => {

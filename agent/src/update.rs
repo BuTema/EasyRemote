@@ -3,8 +3,8 @@
 //! Downloads go through `curl` (on every supported system: Linux, Windows 10+; inside a Flatpak it runs on the
 //! host), so the agent itself carries no HTTP client. What "install" means depends on how EasyRemote was
 //! installed: a Flatpak is reinstalled from the new bundle, a `.deb` is installed with `dpkg`, and a plain
-//! download (tar.gz / zip, the Windows installer) gets its two programs replaced in place. The running agent
-//! is restarted afterwards.
+//! download (tar.gz) gets its two programs replaced in place, and on Windows the new `EasyRemote-Setup.exe`
+//! is run silently. The running agent is restarted afterwards.
 
 use crate::hostenv::{host_command, in_flatpak};
 use serde::Deserialize;
@@ -43,12 +43,16 @@ pub enum Kind {
     Flatpak,
     Deb,
     Portable,
+    /// Windows: the signed `EasyRemote-Setup.exe`, run silently.
+    Installer,
 }
 
 impl Kind {
     fn detect(exe: &Path) -> Kind {
         if in_flatpak() {
             Kind::Flatpak
+        } else if cfg!(windows) {
+            Kind::Installer
         } else if cfg!(target_os = "linux") && exe.starts_with("/usr/") {
             Kind::Deb
         } else {
@@ -61,7 +65,7 @@ pub fn pick_asset(release: &Release, kind: Kind) -> Option<&Asset> {
     release.assets.iter().find(|a| match kind {
         Kind::Flatpak => a.name == "easyremote.flatpak",
         Kind::Deb => a.name.ends_with(".deb") && a.name.contains("amd64"),
-        Kind::Portable if cfg!(windows) => a.name == "easyremote-windows-x86_64.zip",
+        Kind::Installer => a.name == "EasyRemote-Setup.exe",
         Kind::Portable => a.name == "easyremote-linux-x86_64.tar.gz",
     })
 }
@@ -207,6 +211,37 @@ fn install_portable(asset: &Asset, exe: &Path) -> Result<(), String> {
     restart_agent(exe)
 }
 
+/// Windows: download the installer and start it silently, then leave: the installer replaces the programs
+/// (including this one), restarts the agent and keeps the settings. It does not ask for administrator rights
+/// (the firewall step is skipped on updates; it was done when EasyRemote was installed).
+fn install_windows(asset: &Asset) -> Result<(), String> {
+    let file = std::env::temp_dir().join(format!("EasyRemote-Setup-{}.exe", std::process::id()));
+    download(asset, &file)?;
+    println!("Starting the installer in the background ...");
+    spawn_installer(&file)?;
+    println!("EasyRemote is being updated and restarts in a few seconds (nothing more to do).");
+    Ok(())
+}
+
+#[cfg(windows)]
+fn spawn_installer(file: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    Command::new(file)
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/MERGETASKS=!network"])
+        .creation_flags(0x0000_0008 | 0x0800_0000) // DETACHED_PROCESS | CREATE_NO_WINDOW
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("cannot start the installer: {e}"))
+}
+
+#[cfg(not(windows))]
+fn spawn_installer(_file: &Path) -> Result<(), String> {
+    Err("the installer only exists on Windows".into())
+}
+
 /// The new `easyremote autostart on` stops the old agent and starts the new one.
 fn restart_agent(exe: &Path) -> Result<(), String> {
     println!("Restarting the agent ...");
@@ -244,6 +279,10 @@ pub fn run(args: &[String]) -> Result<(), String> {
         Kind::Flatpak => install_flatpak(asset)?,
         Kind::Deb => install_deb(asset, &exe)?,
         Kind::Portable => install_portable(asset, &exe)?,
+        Kind::Installer => {
+            install_windows(asset)?;
+            return Ok(());
+        }
     }
     println!("Updated to build {latest}. The phone reconnects by itself.");
     Ok(())
@@ -260,7 +299,7 @@ mod tests {
               {"name":"easyremote_0.1.0_amd64.deb","browser_download_url":"https://x/deb","digest":"sha256:abc"},
               {"name":"easyremote.flatpak","browser_download_url":"https://x/fp"},
               {"name":"easyremote-linux-x86_64.tar.gz","browser_download_url":"https://x/tgz"},
-              {"name":"easyremote-windows-x86_64.zip","browser_download_url":"https://x/zip"}]}"#,
+              {"name":"EasyRemote-Setup.exe","browser_download_url":"https://x/setup","digest":"sha256:def"}]}"#,
         )
         .unwrap()
     }
@@ -271,8 +310,8 @@ mod tests {
         assert_eq!(r.build().as_deref(), Some("5bf4d82"));
         assert_eq!(pick_asset(&r, Kind::Flatpak).unwrap().name, "easyremote.flatpak");
         assert_eq!(pick_asset(&r, Kind::Deb).unwrap().name, "easyremote_0.1.0_amd64.deb");
-        let portable = pick_asset(&r, Kind::Portable).unwrap();
-        assert!(portable.name == "easyremote-linux-x86_64.tar.gz" || portable.name == "easyremote-windows-x86_64.zip");
+        assert_eq!(pick_asset(&r, Kind::Portable).unwrap().name, "easyremote-linux-x86_64.tar.gz");
+        assert_eq!(pick_asset(&r, Kind::Installer).unwrap().name, "EasyRemote-Setup.exe");
     }
 
     #[test]

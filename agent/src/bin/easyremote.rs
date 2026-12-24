@@ -13,6 +13,7 @@ USAGE:
   easyremote revoke <id|name|all> Remove a paired phone
   easyremote status               Show name, address, fingerprint
   easyremote autostart on|off     Start the agent automatically at login
+  easyremote network-setup        (Windows) allow phones through the firewall and enable wake-up; asks for administrator permission
   easyremote host-setup           Print the one-time computer setup script (use:  easyremote host-setup | sudo sh)
   easyremote run                  Run the agent in this terminal (same as easyremoted -f)
   easyremote update [--apply]     Check for a newer build; with --apply download, install it and restart the agent
@@ -162,6 +163,8 @@ fn run(args: &[String]) -> Result<(), String> {
             std::thread::sleep(std::time::Duration::from_millis(300));
             Ok(())
         }
+        #[cfg(windows)]
+        "network-setup" => easyremote::winsetup::run(&args[1..]),
         "run" => easyremote::daemon::run(false, true),
         _ => {
             print!("{HELP}");

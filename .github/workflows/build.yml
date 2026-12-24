@@ -48,6 +48,15 @@ jobs:
 
   agent-windows:
     runs-on: windows-latest
+    env:
+      # signing is optional: without these the installer is built unsigned (see docs/WINDOWS_SIGNING.md)
+      SIGNPATH_API_TOKEN: ${{ secrets.SIGNPATH_API_TOKEN }}
+      SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+      SIGNPATH_PROJECT: ${{ vars.SIGNPATH_PROJECT || 'EasyRemote' }}
+      SIGNPATH_POLICY: ${{ vars.SIGNPATH_POLICY || 'release-signing' }}
+      # SignPath Foundation needs a person to approve every release signing request, so by default
+      # only version tags (v*) are signed; set the repository variable SIGNPATH_SIGN_ALL=true to sign every build
+      SIGN: ${{ (secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && (startsWith(github.ref, 'refs/tags/v') || vars.SIGNPATH_SIGN_ALL == 'true')) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
@@ -62,18 +71,89 @@ jobs:
         env:
           EASYREMOTE_BUILD: ${{ github.sha }}
         run: cargo build --release --locked
-      - name: Package
+
+      # The programs are signed first (Smart App Control checks every .exe, not only the installer),
+      # then the installer that contains them is built and signed too.
+      - name: Collect the programs
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force dist/easyremote-windows-x86_64 | Out-Null
-          Copy-Item agent/target/release/easyremote.exe, agent/target/release/easyremoted.exe dist/easyremote-windows-x86_64/
-          Copy-Item packaging/windows/install.ps1 dist/easyremote-windows-x86_64/
-          Copy-Item README.md, PROTOCOL.md, LICENSE dist/easyremote-windows-x86_64/
-          Compress-Archive -Path dist/easyremote-windows-x86_64 -DestinationPath easyremote-windows-x86_64.zip
+          New-Item -ItemType Directory -Force dist/exes | Out-Null
+          Copy-Item agent/target/release/easyremote.exe, agent/target/release/easyremoted.exe dist/exes/
+      - name: Upload unsigned programs
+        if: env.SIGN == 'true'
+        id: unsigned-exes
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-programs
+          path: dist/exes/*.exe
+      - name: Sign the programs (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: programs
+          github-artifact-id: ${{ steps.unsigned-exes.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed-exes
+      - name: Use the signed programs
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item dist/signed-exes/*.exe dist/exes/ -Force
+
+      - name: Build the installer
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $cargo = (Select-String -Path agent/Cargo.toml -Pattern '^version\s*=\s*"(\d+\.\d+)\.\d+"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          $version = "$cargo.0.${{ github.run_number }}"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$version" "/DSourceDir=$PWD\dist\exes" "/DRepoDir=$PWD" /Qp packaging/windows/installer.iss
+          if ($LASTEXITCODE -ne 0) { throw "ISCC failed" }
+          New-Item -ItemType Directory -Force dist/setup | Out-Null
+          Move-Item packaging/windows/output/EasyRemote-Setup.exe dist/setup/
+      - name: Upload unsigned installer
+        if: env.SIGN == 'true'
+        id: unsigned-setup
+        uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-installer
+          path: dist/setup/EasyRemote-Setup.exe
+      - name: Sign the installer (SignPath)
+        if: env.SIGN == 'true'
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ env.SIGNPATH_PROJECT }}
+          signing-policy-slug: ${{ env.SIGNPATH_POLICY }}
+          artifact-configuration-slug: installer
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion: true
+          output-artifact-directory: dist/signed-setup
+      - name: Use the signed installer
+        if: env.SIGN == 'true'
+        shell: pwsh
+        run: Copy-Item dist/signed-setup/EasyRemote-Setup.exe dist/setup/ -Force
+
+      - name: Smoke test - install, run, uninstall
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "er-install"
+          $p = Start-Process dist/setup/EasyRemote-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/DIR=`"$dir`"","/TASKS=" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          foreach ($f in "easyremote.exe","easyremoted.exe","unins000.exe") { if (-not (Test-Path "$dir\$f")) { throw "missing $f" } }
+          & "$dir\easyremote.exe" status
+          & "$dir\easyremote.exe" rename "CI test PC"
+          & "$dir\easyremote.exe" devices
+          Get-AuthenticodeSignature "$dir\easyremote.exe", "dist/setup/EasyRemote-Setup.exe" | Format-Table Path, Status, @{n="Signer";e={$_.SignerCertificate.Subject}} -AutoSize
+          $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -Wait -PassThru
+          if ($u.ExitCode -ne 0) { throw "uninstaller exit code $($u.ExitCode)" }
       - uses: actions/upload-artifact@v4
         with:
           name: easyremote-windows
-          path: easyremote-windows-x86_64.zip
+          path: dist/setup/EasyRemote-Setup.exe
 
   android:
     runs-on: ubuntu-latest
@@ -233,4 +313,4 @@ jobs:
 
             **Phone:** install `EasyRemote.apk` (or `EasyRemote-debug.apk`).
             **Linux (any distro, incl. Linux Mint):** install `easyremote.flatpak` — see the README. Alternative for Mint / Ubuntu / Debian: `sudo apt install ./easyremote_*_amd64.deb`.
-            **Windows:** unzip `easyremote-windows-x86_64.zip` and run `install.ps1`.
+            **Windows:** run `EasyRemote-Setup.exe` (one file, no administrator rights needed; it asks once for permission to open the firewall and enable wake-up).
