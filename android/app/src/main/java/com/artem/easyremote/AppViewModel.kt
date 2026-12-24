@@ -151,6 +151,26 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         controller.start(pc)
     }
 
+    /**
+     * Wake a sleeping PC (Wake-on-LAN magic packet, repeated a few times) and connect as soon as it is up.
+     * Works on the local network only; the PC must have told us its network cards (`macs`) once.
+     */
+    fun wakeAndOpen(pc: Pc) {
+        RemoteHub.pcName = pc.name
+        _screen.value = Screen.Remote(pc.fingerprint)
+        controller.start(pc, patient = true)
+        viewModelScope.launch(Dispatchers.IO) {
+            for (pause in longArrayOf(0, 4_000, 8_000)) {
+                delay(pause)
+                try {
+                    Wake.send(getApplication(), pc.macs)
+                } catch (_: Exception) {
+                }
+                if (controller.state.value is ConnState.Ready) break
+            }
+        }
+    }
+
     fun showAdd() {
         paywall.refresh()
         _pair.value = PairUi.Idle

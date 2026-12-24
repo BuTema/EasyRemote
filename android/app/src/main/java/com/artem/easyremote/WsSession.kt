@@ -56,7 +56,7 @@ data class PairedInfo(val id: String, val token: String, val name: String)
 
 sealed interface Outcome {
     /** Handshake finished; [paired] is set when this was a pairing. */
-    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null, val addrs: List<String> = emptyList(), val agentName: String? = null) : Outcome
+    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null, val addrs: List<String> = emptyList(), val agentName: String? = null, val macs: List<String> = emptyList()) : Outcome
 
     /** The PC answered with an error message (wrong code, unknown token, ...). */
     data class Rejected(val code: String, val message: String) : Outcome
@@ -138,7 +138,7 @@ class WsSession(private val base: OkHttpClient) {
                     "ready" -> {
                         readyDone = true
                         result.complete(
-                            Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }, parseAddrs(j), agentName)
+                            Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }, parseAddrs(j), agentName, parseList(j, "macs"))
                         )
                     }
                     "state" -> onState?.invoke(j.optInt("vol"), j.optBoolean("mute"))
@@ -210,7 +210,9 @@ class WsSession(private val base: OkHttpClient) {
 }
 
 /** `addrs` of the ready frame: the PC's own addresses (absent in old agents). */
-fun parseAddrs(ready: JSONObject): List<String> {
-    val a = ready.optJSONArray("addrs") ?: return emptyList()
+fun parseAddrs(ready: JSONObject): List<String> = parseList(ready, "addrs")
+
+fun parseList(ready: JSONObject, key: String): List<String> {
+    val a = ready.optJSONArray(key) ?: return emptyList()
     return (0 until a.length()).mapNotNull { a.optString(it).takeIf { s -> s.isNotBlank() } }
 }

@@ -189,6 +189,7 @@ fun RemoteScreen(vm: AppViewModel, pc: Pc) {
                         remotePrice = wall.remotePrice,
                         subscribing = wall.busy,
                         onSubscribe = { activity?.let { vm.paywall.subscribeRemote(it) } },
+                        onWake = if (pc.macs.isNotEmpty()) ({ vm.wakeAndOpen(pc) }) else null,
                     )
                 }
             }
@@ -270,6 +271,7 @@ private fun ConnectionPanel(
     remotePrice: String?,
     subscribing: Boolean,
     onSubscribe: () -> Unit,
+    onWake: (() -> Unit)?,
 ) {
     Column(
         Modifier
@@ -292,7 +294,7 @@ private fun ConnectionPanel(
                         "It does not answer on your Wi-Fi. To control it from another network, subscribe to Remote access " +
                         "(it works through Tailscale, see Settings). If you are at home, check that the PC is on and the agent is running."
                     FailKind.Network -> "Can't reach ${pc.name}" to
-                        "Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi.\n(${state.message})"
+                        "Make sure the PC is on (not asleep: try Wake the PC), the EasyRemote agent is running, and both devices are on the same Wi-Fi.\n(${state.message})"
                 }
                 Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(8.dp))
@@ -307,6 +309,10 @@ private fun ConnectionPanel(
                         OutlinedButton(onClick = onRetry) { Text("Try again") }
                     } else {
                         Button(onClick = onRetry) { Text("Try again") }
+                        if (onWake != null) {
+                            Spacer(Modifier.size(8.dp))
+                            OutlinedButton(onClick = onWake) { Text("Wake the PC") }
+                        }
                     }
                 } else {
                     OutlinedButton(onClick = onForget) { Text("Forget this PC") }

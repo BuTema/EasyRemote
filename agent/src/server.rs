@@ -444,10 +444,12 @@ mod web_tests {
 }
 
 /// `{"t":"ready","build":"...","addrs":["192.168.1.5","100.101.102.103"]}`: the addresses let the phone
-/// remember how else to reach this PC (for instance over Tailscale). Older phones ignore the field.
+/// remember how else to reach this PC (for instance over Tailscale); `macs` are the network cards' hardware
+/// addresses, for Wake-on-LAN. Older phones ignore both fields.
 fn ready_json() -> String {
     let addrs: Vec<String> = crate::discovery::host_addresses().iter().map(|a| a.ip.to_string()).collect();
-    serde_json::json!({"t": "ready", "build": crate::build_id(), "addrs": addrs}).to_string()
+    let macs = crate::discovery::lan_macs();
+    serde_json::json!({"t": "ready", "build": crate::build_id(), "addrs": addrs, "macs": macs}).to_string()
 }
 
 #[cfg(test)]
@@ -458,5 +460,6 @@ mod ready_tests {
         assert_eq!(v["t"], "ready");
         assert!(v["build"].is_string());
         assert!(v["addrs"].is_array());
+        assert!(v["macs"].is_array());
     }
 }

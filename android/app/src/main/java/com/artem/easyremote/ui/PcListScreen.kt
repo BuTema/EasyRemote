@@ -103,7 +103,7 @@ fun PcListScreen(vm: AppViewModel) {
             ) {
                 items(pcs, key = { it.fingerprint }) { pc ->
                     val nearby = found.containsKey(pc.shortId) || online.contains(pc.fingerprint)
-                    PcCard(pc, nearby, onOpen = { vm.openRemote(pc) }, onRename = { renaming = pc }, onForget = { forgetting = pc })
+                    PcCard(pc, nearby, onOpen = { vm.openRemote(pc) }, onWake = { vm.wakeAndOpen(pc) }, onRename = { renaming = pc }, onForget = { forgetting = pc })
                 }
             }
         }
@@ -140,7 +140,7 @@ fun PcListScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onForget: () -> Unit) {
+private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onWake: () -> Unit, onRename: () -> Unit, onForget: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -158,6 +158,9 @@ private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onRename: () -> 
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+            if (!nearby && pc.macs.isNotEmpty()) {
+                TextButton(onClick = onWake) { Text("Wake") }
             }
             Box {
                 IconButton(onClick = { menu = true }) {

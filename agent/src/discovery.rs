@@ -60,6 +60,94 @@ pub fn host_addresses() -> Vec<HostAddr> {
     out
 }
 
+/// `aa-bb-cc-dd-ee-ff` or `AA:BB:CC:DD:EE:FF` → `aa:bb:cc:dd:ee:ff`. Rejects anything else, the all-zero and the broadcast address.
+pub fn normalize_mac(text: &str) -> Option<String> {
+    let hex: String = text.trim().chars().filter(|c| *c != ':' && *c != '-').collect();
+    if hex.len() != 12 || !hex.chars().all(|c| c.is_ascii_hexdigit()) || text.trim().len() != 17 {
+        return None;
+    }
+    let hex = hex.to_ascii_lowercase();
+    if hex == "000000000000" || hex == "ffffffffffff" {
+        return None;
+    }
+    Some(hex.as_bytes().chunks(2).map(|c| std::str::from_utf8(c).unwrap()).collect::<Vec<_>>().join(":"))
+}
+
+/// Lines `ip|mac|description` (the Windows adapter listing) → `(ip, mac)` of real adapters: no VPN / virtual ones.
+pub fn parse_ip_mac_lines(text: &str) -> Vec<(std::net::Ipv4Addr, String)> {
+    const VIRTUAL: [&str; 9] = ["virtual", "vpn", "tap", "hyper-v", "vmware", "virtualbox", "tailscale", "wireguard", "loopback"];
+    let mut out = Vec::new();
+    for line in text.lines() {
+        let mut parts = line.trim().splitn(3, '|');
+        let (Some(ip), Some(mac)) = (parts.next(), parts.next()) else { continue };
+        let desc = parts.next().unwrap_or("").to_ascii_lowercase();
+        let (Ok(ip), Some(mac)) = (ip.trim().parse::<std::net::Ipv4Addr>(), normalize_mac(mac)) else { continue };
+        if VIRTUAL.iter().any(|v| desc.contains(v)) {
+            continue;
+        }
+        out.push((ip, mac));
+    }
+    out
+}
+
+#[cfg(target_os = "linux")]
+fn adapter_macs() -> Vec<(std::net::Ipv4Addr, String)> {
+    let mut out = Vec::new();
+    for i in if_addrs::get_if_addrs().unwrap_or_default() {
+        let IpAddr::V4(ip) = i.ip() else { continue };
+        if is_virtual_interface(&i.name) {
+            continue;
+        }
+        if let Ok(text) = std::fs::read_to_string(format!("/sys/class/net/{}/address", i.name)) {
+            if let Some(mac) = normalize_mac(&text) {
+                out.push((ip, mac));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(windows)]
+fn adapter_macs() -> Vec<(std::net::Ipv4Addr, String)> {
+    use std::os::windows::process::CommandExt;
+    let script = "Get-NetIPAddress -AddressFamily IPv4 | ForEach-Object { \
+        $a = Get-NetAdapter -InterfaceIndex $_.InterfaceIndex -ErrorAction SilentlyContinue; \
+        if ($a -and $a.MacAddress) { \"$($_.IPAddress)|$($a.MacAddress)|$($a.InterfaceDescription)\" } }";
+    std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW
+        .output()
+        .map(|o| parse_ip_mac_lines(&String::from_utf8_lossy(&o.stdout)))
+        .unwrap_or_default()
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
+fn adapter_macs() -> Vec<(std::net::Ipv4Addr, String)> {
+    Vec::new()
+}
+
+/// MAC addresses of this PC's network cards on the local network (the ones with a private address), so that a
+/// phone can send a Wake-on-LAN "magic packet" while the PC sleeps. Cached: on Windows finding them runs PowerShell.
+pub fn lan_macs() -> Vec<String> {
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    if let Some((at, v)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        if at.elapsed() < Duration::from_secs(600) {
+            return v.clone();
+        }
+    }
+    let lan: Vec<std::net::Ipv4Addr> = host_addresses().iter().filter(|a| !a.tailscale).map(|a| a.ip).collect();
+    let mut macs: Vec<String> = Vec::new();
+    for (ip, mac) in adapter_macs() {
+        if lan.contains(&ip) && !macs.contains(&mac) {
+            macs.push(mac);
+        }
+    }
+    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), macs.clone()));
+    macs
+}
+
 /// The Tailscale address of this PC, if Tailscale is installed and connected.
 pub fn tailscale_ip() -> Option<std::net::Ipv4Addr> {
     host_addresses().into_iter().find(|a| a.tailscale).map(|a| a.ip)
@@ -103,6 +191,27 @@ mod tests {
         assert!(!is_tailscale("100.63.255.255".parse().unwrap()));
         assert!(!is_tailscale("100.128.0.1".parse().unwrap()));
         assert!(!is_tailscale("192.168.1.2".parse().unwrap()));
+    }
+
+    #[test]
+    fn mac_addresses_are_normalised() {
+        assert_eq!(normalize_mac("AA-BB-CC-DD-EE-0F").as_deref(), Some("aa:bb:cc:dd:ee:0f"));
+        assert_eq!(normalize_mac("aa:bb:cc:dd:ee:0f\n").as_deref(), Some("aa:bb:cc:dd:ee:0f"));
+        assert_eq!(normalize_mac("00:00:00:00:00:00"), None);
+        assert_eq!(normalize_mac("ff:ff:ff:ff:ff:ff"), None);
+        assert_eq!(normalize_mac("aabbccddeeff"), None);
+        assert_eq!(normalize_mac("aa:bb:cc:dd:ee"), None);
+        assert_eq!(normalize_mac("zz:bb:cc:dd:ee:ff"), None);
+    }
+
+    #[test]
+    fn adapter_listing_skips_virtual_cards() {
+        let text = "192.168.1.20|1C-69-7A-01-02-03|Realtek PCIe GbE Family Controller\r\n\
+                    172.20.0.1|00-15-5D-AA-BB-CC|Hyper-V Virtual Ethernet Adapter\r\n\
+                    100.88.1.2|00-FF-AA-BB-CC-DD|Tailscale Tunnel\r\n\
+                    garbage\r\n";
+        let got = parse_ip_mac_lines(text);
+        assert_eq!(got, vec![("192.168.1.20".parse().unwrap(), "1c:69:7a:01:02:03".to_string())]);
     }
 
     #[test]

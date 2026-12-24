@@ -21,6 +21,8 @@ data class Pc(
     val addrs: List<String> = emptyList(),
     /** The name was changed on this phone and the PC has not been told yet (sent on the next connection). */
     val sync: Boolean = false,
+    /** Hardware addresses of the PC's network cards (from the PC), for Wake-on-LAN. */
+    val macs: List<String> = emptyList(),
 ) {
     /** The `id` advertised in the mDNS TXT record. */
     val shortId: String get() = fingerprint.take(16)
@@ -37,6 +39,7 @@ fun pcToJson(pc: Pc): JSONObject = JSONObject()
     .put("token", pc.token)
     .put("addrs", JSONArray(pc.addrs))
     .put("sync", pc.sync)
+    .put("macs", JSONArray(pc.macs))
 
 fun pcFromJson(o: JSONObject): Pc = Pc(
     fingerprint = o.getString("fp"),
@@ -47,6 +50,7 @@ fun pcFromJson(o: JSONObject): Pc = Pc(
     token = o.getString("token"),
     addrs = o.optJSONArray("addrs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
     sync = o.optBoolean("sync", false),
+    macs = o.optJSONArray("macs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
 )
 
 class PcStore(context: Context) {
@@ -97,7 +101,7 @@ class PcStore(context: Context) {
     /** Replace the stored addresses of one PC (after a successful connection). */
     @Synchronized
     fun updateAddresses(updated: Pc) =
-        write(all().map { if (it.fingerprint == updated.fingerprint) it.copy(host = updated.host, port = updated.port, addrs = updated.addrs) else it })
+        write(all().map { if (it.fingerprint == updated.fingerprint) it.copy(host = updated.host, port = updated.port, addrs = updated.addrs, macs = updated.macs) else it })
 }
 
 class SettingsStore(context: Context) {

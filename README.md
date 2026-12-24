@@ -49,6 +49,17 @@ Tip: `alias easyremote='flatpak run io.github.butema.EasyRemote'` makes the comm
 * **Control panel** (directly above the touchpad, the whole group sits at the bottom of the screen for one-handed use): on the left, top row **Esc** (exit-fullscreen icon) and **F** (fullscreen; sends the letter F, which most video players use, not F11), bottom row **mute** and **Play/Pause**; on the right, top row **volume −** and **volume +** (one step = 5 %), bottom row **rewind** and **fast-forward** (the Left and Right arrow keys, hold to repeat). Mute turns red while the PC is muted, and either volume button unmutes. The current volume is a bar above the volume buttons, and the connection status sits above the left group, level with it; changes made on the PC itself show up on the phone within a couple of seconds. The small **keyboard** button (opens your phone's normal keyboard in any language) sits between the Left and Right click buttons under the touchpad; the click buttons show a mouse with the left or right button filled in. **Settings** also show the version, and the GitHub build can check for updates (manually or automatically); the Google Play build is updated by Play.
 * The phone's own volume buttons also control the PC volume while connected (can be turned off in Settings).
 
+## Waking a sleeping PC
+
+When the PC sleeps, nothing on it runs, so the phone cannot connect. The app can wake it with a **Wake-on-LAN** "magic packet": on the PC card (or on the *Can't reach* screen) tap **Wake**; the app sends the packet, then keeps trying to connect for about a minute while the PC starts. Things to know:
+
+* The PC has to tell the phone its network cards' addresses once: update the agent, then connect to the PC once from the phone (on the home Wi-Fi). After that **Wake** appears whenever the PC is not reachable.
+* It works **on the home network only**; a magic packet does not travel over Tailscale or the internet.
+* **Windows:** the installer's *"Let phones connect and wake this PC"* step (or `easyremote network-setup` any time; it asks for administrator permission) switches on *wake on magic packet* for the network card and prints what each card supports. Also check the BIOS/UEFI: *Wake on LAN* / *Power on by PCI-E* must be enabled, and "ErP / EuP" must be off. A **cable** connection is by far the most reliable; most Wi-Fi cards cannot wake a sleeping PC.
+* **Linux:** `sudo ethtool -s <interface> wol g` (find the interface name with `ip link`), plus the BIOS option. To make it permanent use NetworkManager: `nmcli connection modify "<connection>" 802-3-ethernet.wake-on-lan magic`.
+* After waking, Windows may show the **sign-in screen**. Nothing can type the password over the remote: the touchpad and keys work only after you sign in (once, at the PC, or turn off *Settings → Accounts → Sign-in options → "If you've been away, when should Windows require you to sign in again"*, a security trade-off).
+* If the PC wakes and goes back to sleep or never wakes: in Windows the card's *Power Management* tab should have "Allow this device to wake the computer" and "Only allow a magic packet to wake the computer" ticked; with *Fast Startup* on, wake from a full shutdown (not sleep) often fails.
+
 ## Remote access (from any network)
 
 At home everything works over Wi-Fi with nothing extra. To control the PC from **another network** (mobile data, a trip) use [Tailscale](https://tailscale.com), a separate free VPN app with its own account (not part of EasyRemote; the free personal plan is enough):

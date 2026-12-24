@@ -52,6 +52,55 @@ fn firewall() -> Result<String, String> {
     }
 }
 
+/// Switch on "wake on magic packet" for every physical network card (the Windows equivalent of the
+/// "Allow this device to wake the computer / Only allow a magic packet to wake the computer" check boxes
+/// in the adapter's power-management tab).
+fn wake() -> Result<String, String> {
+    let script = r#"
+$adapters = @(Get-NetAdapter -Physical -ErrorAction SilentlyContinue)
+foreach ($a in $adapters) {
+  $state = 'not supported by the driver'
+  try { Set-NetAdapterPowerManagement -Name $a.Name -WakeOnMagicPacket Enabled -ErrorAction Stop; $state = 'enabled' } catch { }
+  try { Set-NetAdapterAdvancedProperty -Name $a.Name -DisplayName 'Wake on Magic Packet' -DisplayValue 'Enabled' -ErrorAction Stop; $state = 'enabled' } catch { }
+  try { powercfg /deviceenablewake "$($a.InterfaceDescription)" | Out-Null } catch { }
+  "$($a.Name)|$($a.InterfaceDescription)|$state"
+}
+"#;
+    let out = hidden(Command::new("powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .output()
+        .map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    let (message, any) = summarize_wake(&text);
+    if any {
+        Ok(message)
+    } else {
+        Err(message)
+    }
+}
+
+/// Turns the adapter listing of [`wake`] into a message; the flag says whether any card now wakes the PC.
+fn summarize_wake(text: &str) -> (String, bool) {
+    let mut lines = Vec::new();
+    let mut any = false;
+    for l in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
+        let mut p = l.splitn(3, '|');
+        let (Some(name), Some(desc), Some(state)) = (p.next(), p.next(), p.next()) else { continue };
+        any |= state == "enabled";
+        lines.push(format!("  {name} ({desc}): wake-up {state}"));
+    }
+    if lines.is_empty() {
+        return ("Wake-up: no network card found.".into(), false);
+    }
+    let mut m = format!("Wake-up (Wake-on-LAN):\n{}", lines.join("\n"));
+    m.push_str(if any {
+        "\n  Also make sure \"Wake on LAN\" is on in the PC's BIOS / UEFI settings. A card connected by cable is the most reliable; Wi-Fi cards often cannot wake a PC."
+    } else {
+        "\n  No card accepted the setting, so this PC cannot be woken over the network (Wi-Fi cards often cannot)."
+    });
+    (m, any)
+}
+
 /// Runs the setup. Not elevated → asks for administrator permission and runs itself again, elevated.
 pub fn run(args: &[String]) -> Result<(), String> {
     let elevated_child = args.iter().any(|a| a == "--elevated");
@@ -68,7 +117,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         return if st.success() { Ok(()) } else { Err("administrator permission was not given, or the setup failed (see agent.log)".into()) };
     }
     let mut failed = None;
-    for step in [firewall] {
+    for step in [firewall, wake] {
         match step() {
             Ok(m) => {
                 crate::log::write(&m);
@@ -82,4 +131,21 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     failed.map_or(Ok(()), Err)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wake_summary() {
+        let (m, any) = summarize_wake("Ethernet|Realtek PCIe GbE|enabled\r\nWi-Fi|Intel AX200|not supported by the driver\r\n");
+        assert!(any);
+        assert!(m.contains("Ethernet (Realtek PCIe GbE): wake-up enabled"));
+        assert!(m.contains("Wi-Fi (Intel AX200): wake-up not supported by the driver"));
+        let (m, any) = summarize_wake("");
+        assert!(!any && m.contains("no network card"));
+        let (_, any) = summarize_wake("Wi-Fi|Intel|not supported by the driver");
+        assert!(!any);
+    }
 }

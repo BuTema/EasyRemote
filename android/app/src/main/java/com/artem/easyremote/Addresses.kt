@@ -64,9 +64,14 @@ object Addr {
      * [pc] after a successful connection to [host]:[port]: that address becomes the preferred one and the
      * addresses the PC reported replace the stale ones. An old agent reports nothing: keep what we had.
      */
-    fun learned(pc: Pc, host: String, port: Int, reported: List<String>): Pc {
+    fun learned(pc: Pc, host: String, port: Int, reported: List<String>, macs: List<String> = emptyList()): Pc {
         val clean = reported.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val others = if (clean.isEmpty()) known(pc) else clean
-        return pc.copy(host = host, port = port, addrs = others.filter { !it.equals(host, ignoreCase = true) })
+        val cards = macs.mapNotNull { m -> m.trim().lowercase().takeIf { Wake.macBytes(it) != null } }.distinct()
+        return pc.copy(
+            host = host, port = port,
+            addrs = others.filter { !it.equals(host, ignoreCase = true) },
+            macs = cards.ifEmpty { pc.macs },
+        )
     }
 }

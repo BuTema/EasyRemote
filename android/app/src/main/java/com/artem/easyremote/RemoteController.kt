@@ -65,6 +65,9 @@ class RemoteController(
     @Volatile
     private var currentFp: String? = null
 
+    @Volatile
+    private var maxFailures = MAX_FAILURES
+
     /** Send a rename made while connected right away. */
     fun sendNames() {
         val s = session ?: return
@@ -72,9 +75,11 @@ class RemoteController(
         syncNames(fp, null, s)
     }
 
-    fun start(pc: Pc) {
+    /** [patient]: the PC was just sent a wake-up packet, so keep trying for about a minute while it starts. */
+    fun start(pc: Pc, patient: Boolean = false) {
         stop()
         currentFp = pc.fingerprint
+        maxFailures = if (patient) PATIENT_FAILURES else MAX_FAILURES
         job = scope.launch { connectLoop(pc) }
     }
 
@@ -150,7 +155,7 @@ class RemoteController(
             val a = attempt(pc, plan.targets)
             if (a == null) {
                 failures++
-                if (failures >= MAX_FAILURES) {
+                if (failures >= maxFailures) {
                     _state.value = if (plan.locked) {
                         ConnState.Failed("The PC is not on this network.", FailKind.RemoteLocked)
                     } else {
@@ -163,7 +168,7 @@ class RemoteController(
             }
             when (val out = a.outcome) {
                 is Outcome.Ready -> {
-                    val updated = Addr.learned(pc, a.host, a.port, out.addrs)
+                    val updated = Addr.learned(pc, a.host, a.port, out.addrs, out.macs)
                     if (updated != pc) {
                         pc = updated
                         store.updateAddresses(pc)
@@ -182,7 +187,7 @@ class RemoteController(
                     }
                     resetPending()
                     failures = if (SystemClock.elapsedRealtime() - t0 > 5_000) 0 else failures + 1
-                    if (failures >= MAX_FAILURES) {
+                    if (failures >= maxFailures) {
                         _state.value = ConnState.Failed("The connection keeps dropping.", FailKind.Network)
                         return
                     }
@@ -199,7 +204,7 @@ class RemoteController(
                         return
                     }
                     failures++
-                    if (failures >= MAX_FAILURES) {
+                    if (failures >= maxFailures) {
                         _state.value = if (plan.locked) {
                             ConnState.Failed("The PC is not on this network.", FailKind.RemoteLocked)
                         } else {
@@ -358,5 +363,6 @@ class RemoteController(
         private const val MIN_FRAME_MS = 2L
         private const val BACKLOG_BYTES = 256L
         private const val MAX_FAILURES = 5
+        private const val PATIENT_FAILURES = 25
     }
 }

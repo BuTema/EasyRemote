@@ -57,6 +57,10 @@ pub fn run_agent(mock: bool, stderr_log: bool) -> Result<(), String> {
             .await
             .map_err(|e| format!("cannot listen on port {}: {e} (is another EasyRemote agent already running?)", cfg.port))?;
         let acceptor = server::tls_acceptor(&identity)?;
+        // find the network cards' MAC addresses now (on Windows that runs PowerShell), not on the first phone's connect
+        std::thread::spawn(|| {
+            let _ = discovery::lan_macs();
+        });
 
         // Keep the mDNS daemon alive for the lifetime of the process.
         let _mdns = match discovery::advertise(&cfg.name, cfg.port, &identity.fingerprint) {

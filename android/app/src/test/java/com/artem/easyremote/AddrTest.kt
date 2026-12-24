@@ -91,4 +91,37 @@ class AddrTest {
             parseAddrs(JSONObject("""{"t":"ready","build":"x","addrs":["192.168.1.5","","100.90.1.1"]}""")))
         assertEquals(emptyList<String>(), parseAddrs(JSONObject("""{"t":"ready"}""")))
     }
+
+    @Test fun magicPacketLayout() {
+        val mac = Wake.macBytes("AA:bb:0c:01:02:ff")!!
+        assertEquals(listOf(0xAA, 0xBB, 0x0C, 0x01, 0x02, 0xFF), mac.map { it.toInt() and 0xFF })
+        val p = Wake.magicPacket(mac)
+        assertEquals(102, p.size)
+        assertTrue(p.take(6).all { it == 0xFF.toByte() })
+        for (i in 0 until 16) assertEquals(mac.toList(), p.slice(6 + i * 6 until 12 + i * 6))
+    }
+
+    @Test fun badMacsAreRejected() {
+        for (m in listOf("", "aa:bb:cc:dd:ee", "aa:bb:cc:dd:ee:gg", "aabbccddeeff", "a:b:c:d:e:f")) {
+            assertEquals(m, null, Wake.macBytes(m))
+        }
+        assertTrue(Wake.macBytes("aa-bb-cc-dd-ee-ff") != null)
+    }
+
+    @Test fun directedBroadcast() {
+        fun bc(ip: String, prefix: Int) =
+            Wake.directedBroadcast(ip.split('.').map { it.toInt().toByte() }.toByteArray(), prefix)
+                .joinToString(".") { (it.toInt() and 0xFF).toString() }
+        assertEquals("192.168.1.255", bc("192.168.1.37", 24))
+        assertEquals("192.168.3.255", bc("192.168.2.9", 23))
+        assertEquals("10.255.255.255", bc("10.4.5.6", 8))
+        assertEquals("192.168.1.37", bc("192.168.1.37", 32))
+    }
+
+    @Test fun macsAreLearnedAndKeptWhenAnOldAgentReportsNone() {
+        val a = Addr.learned(pc(), "192.168.1.5", 47821, emptyList(), listOf("1C:69:7A:01:02:03", "junk"))
+        assertEquals(listOf("1c:69:7a:01:02:03"), a.macs)
+        assertEquals(a.macs, Addr.learned(a, "192.168.1.5", 47821, emptyList()).macs)
+        assertEquals(a, pcFromJson(pcToJson(a)))
+    }
 }
