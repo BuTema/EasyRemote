@@ -69,6 +69,10 @@ On failure the server sends and closes:
 
 Codes: `version`, `bad_request`, `no_pairing_window`, `pairing_failed`, `bad_token`.
 
+### Renaming (optional, after `ready`)
+
+A paired phone can send a JSON text frame `{"t":"rename","pc":"New PC name","phone":"New phone name"}` (either field may be left out). The PC stores `pc` as its own name (it is announced in the `hello` frame of every later connection, so other phones pick it up) and `phone` as the name of the phone that sent it. Names are trimmed, control characters removed, at most 48 characters; an empty name, an unknown `t` or a malformed frame is ignored. On the PC the same is done with `easyremote rename` and `easyremote rename-phone`.
+
 ## 3. Input frames (binary WebSocket frames, client → server, only after `ready`)
 
 First byte is the opcode, multi-byte integers are **big-endian**.

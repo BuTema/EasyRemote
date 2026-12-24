@@ -117,6 +117,38 @@ struct ClientMsg {
     token: String,
 }
 
+/// `{"t":"rename","pc":"…","phone":"…"}` from a paired phone: new name for this PC and / or for that phone.
+/// Anything else (or a name that is empty after cleaning) is ignored.
+fn apply_rename(dir: &std::path::Path, device_id: &str, text: &str) {
+    #[derive(Deserialize)]
+    struct Rename {
+        t: String,
+        #[serde(default)]
+        pc: Option<String>,
+        #[serde(default)]
+        phone: Option<String>,
+    }
+    let Ok(r) = serde_json::from_str::<Rename>(text) else { return };
+    if r.t != "rename" || device_id.is_empty() {
+        return;
+    }
+    if let Some(name) = r.pc {
+        if let Ok(n) = config::set_pc_name(dir, &name) {
+            info!("this PC was renamed to '{}' from a phone", n);
+        }
+    }
+    if let Some(name) = r.phone {
+        if let Ok(1..) = config::rename_device(dir, device_id, &name) {
+            info!("phone {} renamed itself to '{}'", device_id, name.chars().take(48).collect::<String>());
+        }
+    }
+}
+
+/// The PC's current name: the saved one (it can be changed while the agent runs), else the name it started with.
+fn pc_name(shared: &Shared) -> String {
+    config::stored_name(&shared.dir).unwrap_or_else(|| shared.name.clone())
+}
+
 fn esc(s: &str) -> String {
     let mut o = String::with_capacity(s.len());
     for c in s.chars() {
@@ -168,7 +200,7 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
     let hello = format!(
         r#"{{"t":"hello","v":{},"name":"{}","os":"{}","nonce":"{}"}}"#,
         PROTO_VERSION,
-        esc(&shared.name),
+        esc(&pc_name(&shared)),
         os,
         nonce
     );
@@ -201,16 +233,18 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
         return Err(format!("client protocol version {}", msg.v));
     }
 
+    let mut device_id = String::new();
     match msg.t.as_str() {
         "pair" => match pairing::verify(&shared.dir, &nonce, &shared.fingerprint, &msg.proof) {
             Ok(()) => {
                 let (id, token) = config::add_device(&shared.dir, &msg.device).map_err(|e| e.to_string())?;
+                device_id = id.clone();
                 info!("paired new device '{}' ({})", msg.device.chars().take(48).collect::<String>(), id);
                 let reply = format!(
                     r#"{{"t":"paired","id":"{}","token":"{}","name":"{}"}}"#,
                     id,
                     token,
-                    esc(&shared.name)
+                    esc(&pc_name(&shared))
                 );
                 tx.send(Message::text(reply)).await.map_err(|e| e.to_string())?;
             }
@@ -231,7 +265,10 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
             }
         },
         "auth" => match config::verify_device(&shared.dir, &msg.id, &msg.token) {
-            Some(dev) => info!("device '{}' connected", dev.name),
+            Some(dev) => {
+                info!("device '{}' connected", dev.name);
+                device_id = dev.id;
+            }
             None => {
                 // small fixed delay to slow down token guessing
                 tokio::time::sleep(Duration::from_millis(300)).await;
@@ -273,6 +310,7 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
                         Ok(cmd) => shared.input.send(cmd, Some(state_tx.clone())),
                         Err(_) => {} // ignore malformed frames
                     },
+                    Message::Text(t) => apply_rename(&shared.dir, &device_id, &t),
                     Message::Ping(_) | Message::Pong(_) => {} // tungstenite answers pings itself
                     Message::Close(_) => return Ok(()),
                     _ => {}

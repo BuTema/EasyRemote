@@ -80,6 +80,12 @@ class AddrTest {
         assertEquals(emptyList<String>(), pcFromJson(old).addrs)
     }
 
+    @Test fun syncFlagSurvivesJsonAndDefaultsToFalse() {
+        val p = pc().copy(sync = true)
+        assertTrue(pcFromJson(pcToJson(p)).sync)
+        assertFalse(pcFromJson(pcToJson(pc()).apply { remove("sync") }).sync)
+    }
+
     @Test fun readyFrameAddresses() {
         assertEquals(listOf("192.168.1.5", "100.90.1.1"),
             parseAddrs(JSONObject("""{"t":"ready","build":"x","addrs":["192.168.1.5","","100.90.1.1"]}""")))

@@ -1,7 +1,6 @@
 package com.artem.easyremote
 
 import android.app.Application
-import android.os.Build
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -61,6 +60,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
     val controller = RemoteController(
         viewModelScope, http, store, discovery,
         remoteAllowed = { paywall.state.value.remoteAllowed },
+        phoneName = { settings.effectivePhoneName() },
     ) { _pcs.value = store.all() }
 
     // ------------------------------------------------------------------ player notification
@@ -173,6 +173,24 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _screen.value = Screen.List
     }
 
+    /** Rename a PC. It is sent to the PC the next time they are connected. */
+    fun renamePc(pc: Pc, name: String) {
+        val n = name.trim().take(48)
+        if (n.isEmpty()) return
+        store.rename(pc.fingerprint, n)
+        refresh()
+        // already connected: send it right away
+        if ((_screen.value as? Screen.Remote)?.fingerprint == pc.fingerprint) controller.sendNames()
+    }
+
+    /** Rename this phone: all PCs are told on their next connection. */
+    fun renamePhone(name: String) {
+        settings.setPhoneName(name.trim().take(48))
+        store.markAllSync()
+        refresh()
+        if (_screen.value is Screen.Remote) controller.sendNames()
+    }
+
     fun forget(pc: Pc) {
         store.remove(pc.fingerprint)
         refresh()
@@ -272,7 +290,7 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
                 JSONObject()
                     .put("t", "pair")
                     .put("v", Proto.VERSION)
-                    .put("device", Build.MODEL ?: "Android")
+                    .put("device", settings.effectivePhoneName())
                     .put("proof", Pairing.proof(secret, nonce, seen))
                     .toString()
             }

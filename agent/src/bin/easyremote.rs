@@ -8,6 +8,8 @@ EasyRemote — control this PC from your phone
 USAGE:
   easyremote pair [--host <ip>]   Show a QR code + code to pair a phone (valid 5 minutes)
   easyremote devices              List paired phones
+  easyremote rename <name>        Give this PC a new name (phones show it)
+  easyremote rename-phone <id|name> <new name>   Rename a paired phone
   easyremote revoke <id|name|all> Remove a paired phone
   easyremote status               Show name, address, fingerprint
   easyremote autostart on|off     Start the agent automatically at login
@@ -85,6 +87,28 @@ fn run(args: &[String]) -> Result<(), String> {
             for d in devices {
                 println!("{}  {}", d.id, d.name);
             }
+            Ok(())
+        }
+        "rename" => {
+            let name = args[1..].join(" ");
+            if name.trim().is_empty() {
+                return Err("usage: easyremote rename <new name of this PC>".into());
+            }
+            let n = config::set_pc_name(&dir, &name).map_err(|e| e.to_string())?;
+            println!("This PC is now called “{n}”. Phones show the new name the next time they connect.");
+            Ok(())
+        }
+        "rename-phone" => {
+            let which = args.get(1).ok_or("usage: easyremote rename-phone <id|name> <new name>")?;
+            let name = args[2..].join(" ");
+            if name.trim().is_empty() {
+                return Err("usage: easyremote rename-phone <id|name> <new name>".into());
+            }
+            let n = config::rename_device(&dir, which, &name).map_err(|e| e.to_string())?;
+            if n == 0 {
+                return Err(format!("no paired phone with the id or name “{which}” (see `easyremote devices`)"));
+            }
+            println!("Renamed {n} phone(s).");
             Ok(())
         }
         "revoke" => {

@@ -24,6 +24,11 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.clickable
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -38,6 +43,8 @@ fun SettingsScreen(vm: AppViewModel) {
     val awake by s.keepScreenOn.collectAsState()
     val straight by s.straightAssist.collectAsState()
     val player by s.playerNotification.collectAsState()
+    val phoneName by s.phoneName.collectAsState()
+    var renamingPhone by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -55,6 +62,16 @@ fun SettingsScreen(vm: AppViewModel) {
             Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
+            Row(Modifier.fillMaxWidth().clickable { renamingPhone = true }, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("This phone's name", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        s.effectivePhoneName() + " · how your PCs list this phone",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                TextButton(onClick = { renamingPhone = true }) { Text("Rename") }
+            }
             Column {
                 Text("Pointer speed", style = MaterialTheme.typography.titleMedium)
                 Slider(value = speed, onValueChange = { s.setPointerSpeed(it) }, valueRange = 0.5f..2.5f)
@@ -71,6 +88,17 @@ fun SettingsScreen(vm: AppViewModel) {
             RemoteAccessSection(vm)
             AboutSection(vm)
         }
+    }
+
+    if (renamingPhone) {
+        RenameDialog(
+            title = "Rename this phone",
+            label = "Phone name",
+            initial = s.effectivePhoneName(),
+            hint = "Shown in the PC's list of paired phones (easyremote devices, tray menu).",
+            onSave = { vm.renamePhone(it); renamingPhone = false },
+            onDismiss = { renamingPhone = false },
+        )
     }
 }
 

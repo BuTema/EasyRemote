@@ -35,6 +35,8 @@ class RemoteController(
     private val discovery: Discovery,
     /** Whether addresses outside the local network may be used (remote-access entitlement). */
     private val remoteAllowed: () -> Boolean,
+    /** Name of this phone, as the PCs should list it. */
+    private val phoneName: () -> String,
     private val onAddressChanged: () -> Unit,
 ) {
     private val _state = MutableStateFlow<ConnState>(ConnState.Idle)
@@ -60,8 +62,19 @@ class RemoteController(
 
     // ------------------------------------------------------------------ connection
 
+    @Volatile
+    private var currentFp: String? = null
+
+    /** Send a rename made while connected right away. */
+    fun sendNames() {
+        val s = session ?: return
+        val fp = currentFp ?: return
+        syncNames(fp, null, s)
+    }
+
     fun start(pc: Pc) {
         stop()
+        currentFp = pc.fingerprint
         job = scope.launch { connectLoop(pc) }
     }
 
@@ -86,6 +99,24 @@ class RemoteController(
     private fun plan(pc: Pc): Addr.Plan {
         val seen = discovery.found.value[pc.shortId]?.let { Addr.Target(it.host, it.port) }
         return Addr.plan(pc, seen, remoteAllowed())
+    }
+
+    /**
+     * Names: a rename made on this phone is sent to the PC (its own name and this phone's name);
+     * otherwise a name changed on the PC is adopted.
+     */
+    private fun syncNames(fingerprint: String, agentName: String?, session: WsSession) {
+        val cur = store.all().firstOrNull { it.fingerprint == fingerprint } ?: return
+        if (cur.sync) {
+            val msg = JSONObject().put("t", "rename").put("pc", cur.name).put("phone", phoneName())
+            if (session.sendText(msg.toString())) {
+                store.clearSync(fingerprint)
+                onAddressChanged()
+            }
+        } else if (!agentName.isNullOrBlank() && agentName != cur.name) {
+            store.adoptName(fingerprint, agentName)
+            onAddressChanged()
+        }
     }
 
     private fun authMessage(pc: Pc): String =
@@ -139,6 +170,7 @@ class RemoteController(
                         onAddressChanged()
                     }
                     session = a.session
+                    syncNames(pc.fingerprint, out.agentName, a.session)
                     _agentBuild.value = out.agentBuild
                     _state.value = ConnState.Ready
                     val t0 = SystemClock.elapsedRealtime()

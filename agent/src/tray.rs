@@ -46,7 +46,9 @@ const ID_LOG: usize = 3;
 const ID_FOLDER: usize = 4;
 const ID_REVOKE_ALL: usize = 5;
 const ID_QUIT: usize = 6;
+const ID_RENAME_PC: usize = 7;
 const ID_REVOKE_BASE: usize = 1000;
+const ID_RENAME_BASE: usize = 2000;
 const MAX_LISTED: usize = 50;
 
 static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -344,10 +346,15 @@ unsafe fn show_menu(hwnd: HWND) {
     separator(menu);
 
     add(menu, MF_STRING, ID_PAIR, "Pair a phone…");
+    add(menu, MF_STRING, ID_RENAME_PC, "Rename this PC…");
     if let Ok(sub) = CreatePopupMenu() {
         if devices.is_empty() {
             add(sub, MF_STRING | MF_GRAYED, 0, "No paired phones");
         } else {
+            for (i, d) in devices.iter().take(MAX_LISTED).enumerate() {
+                add(sub, MF_STRING, ID_RENAME_BASE + i, &format!("Rename “{}”…", d.name));
+            }
+            separator(sub);
             for (i, d) in devices.iter().take(MAX_LISTED).enumerate() {
                 add(sub, MF_STRING, ID_REVOKE_BASE + i, &format!("Revoke “{}”", d.name));
             }
@@ -384,6 +391,28 @@ unsafe fn confirm(hwnd: HWND, text: &str) -> bool {
     MessageBoxW(Some(hwnd), PCWSTR(t.as_ptr()), w!("EasyRemote"), MB_YESNO | MB_ICONQUESTION | MB_SETFOREGROUND) == IDYES
 }
 
+/// A small "type a text" dialog. Win32 has no ready-made one, so PowerShell's InputBox is used
+/// (text goes in and out through the environment / stdout, so no quoting problems). `None` = cancelled.
+fn ask_text(prompt: &str, default: &str) -> Option<String> {
+    use std::os::windows::process::CommandExt;
+    let script = "Add-Type -AssemblyName Microsoft.VisualBasic; \
+        [Console]::OutputEncoding = [System.Text.Encoding]::UTF8; \
+        [Console]::Out.Write([Microsoft.VisualBasic.Interaction]::InputBox($env:ER_PROMPT, 'EasyRemote', $env:ER_DEFAULT))";
+    let out = std::process::Command::new("powershell.exe")
+        .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        .env("ER_PROMPT", prompt)
+        .env("ER_DEFAULT", default)
+        .creation_flags(0x0800_0000) // CREATE_NO_WINDOW: only the dialog shows
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+    if text.is_empty() {
+        None
+    } else {
+        Some(text)
+    }
+}
+
 unsafe fn open(path: &std::path::Path) {
     let p = wide(&path.to_string_lossy());
     ShellExecuteW(None, w!("open"), PCWSTR(p.as_ptr()), PCWSTR::null(), PCWSTR::null(), SW_SHOWNORMAL);
@@ -399,6 +428,29 @@ unsafe fn command(hwnd: HWND, cmd: usize, devices: &[config::Device]) {
                 Ok(()) => balloon("EasyRemote", if on { "Will start when you sign in to Windows." } else { "Will no longer start with Windows." }),
                 Err(e) => balloon("EasyRemote", &format!("Could not change the setting: {e}")),
             }
+        }
+        ID_RENAME_PC => {
+            let current = config::current_name(&dir);
+            std::thread::spawn(move || {
+                if let Some(name) = ask_text("New name for this PC (shown on your phones):", &current) {
+                    let dir = config::dir();
+                    match config::set_pc_name(&dir, &name) {
+                        Ok(n) => balloon("EasyRemote", &format!("This PC is now called “{n}”. Phones update when they reconnect.")),
+                        Err(e) => balloon("EasyRemote", &format!("Could not rename: {e}")),
+                    }
+                }
+            });
+        }
+        c if c >= ID_RENAME_BASE && c - ID_RENAME_BASE < devices.len() => {
+            let d = devices[c - ID_RENAME_BASE].clone();
+            std::thread::spawn(move || {
+                if let Some(name) = ask_text(&format!("New name for the phone “{}”:", d.name), &d.name) {
+                    match config::rename_device(&config::dir(), &d.id, &name) {
+                        Ok(_) => balloon("EasyRemote", "The phone was renamed."),
+                        Err(e) => balloon("EasyRemote", &format!("Could not rename: {e}")),
+                    }
+                }
+            });
         }
         ID_LOG => open(&dir.join("agent.log")),
         ID_FOLDER => open(&dir),

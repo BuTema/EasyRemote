@@ -86,6 +86,26 @@ pub fn load_config(dir: &Path) -> io::Result<Config> {
     Ok(cfg)
 }
 
+/// Name of this PC as the phones see it (read from disk, so a rename shows up without a restart).
+pub fn current_name(dir: &Path) -> String {
+    load_config(dir).map(|c| c.name).unwrap_or_else(|_| "My PC".to_string())
+}
+
+/// The name saved in `config.json`, if there is one (never creates the file).
+pub fn stored_name(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join("config.json")).ok()?;
+    serde_json::from_str::<Config>(&text).ok().map(|c| c.name)
+}
+
+/// Give this PC a new name. Returns the name as stored (control characters removed, at most 48 characters).
+pub fn set_pc_name(dir: &Path, name: &str) -> io::Result<String> {
+    let name = clean_label(name).ok_or_else(|| io_err("the name is empty"))?;
+    let mut cfg = load_config(dir)?;
+    cfg.name = name.clone();
+    fs::write(dir.join("config.json"), serde_json::to_string_pretty(&cfg).map_err(io_err)?)?;
+    Ok(name)
+}
+
 // ---------------------------------------------------------------- TLS identity
 
 pub struct Identity {
@@ -169,14 +189,36 @@ pub fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-fn clean_name(name: &str) -> String {
-    let n: String = name.chars().filter(|c| !c.is_control()).take(48).collect();
+/// A name typed by a person: no control characters, trimmed, at most 48 characters; `None` when nothing is left.
+pub fn clean_label(name: &str) -> Option<String> {
+    let n: String = name.chars().filter(|c| !c.is_control()).collect();
+    let n: String = n.trim().chars().take(48).collect();
     let n = n.trim().to_string();
     if n.is_empty() {
-        "Phone".to_string()
+        None
     } else {
-        n
+        Some(n)
     }
+}
+
+fn clean_name(name: &str) -> String {
+    clean_label(name).unwrap_or_else(|| "Phone".to_string())
+}
+
+/// Rename paired phones: `which` is an id or the current name. Returns how many were renamed.
+pub fn rename_device(dir: &Path, which: &str, new_name: &str) -> io::Result<usize> {
+    let new_name = clean_label(new_name).ok_or_else(|| io_err("the name is empty"))?;
+    let _g = DEVICES_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut devices = load_devices(dir);
+    let mut n = 0;
+    for d in devices.iter_mut().filter(|d| d.id == which || d.name == which) {
+        d.name = new_name.clone();
+        n += 1;
+    }
+    if n > 0 {
+        save_devices(dir, &devices)?;
+    }
+    Ok(n)
 }
 
 /// Register a new phone. Returns `(id, token)`; the token is shown to the phone exactly once.
@@ -237,6 +279,21 @@ mod tests {
         assert!(!fs::read_to_string(devices_path(&d)).unwrap().contains(&token));
         assert_eq!(revoke(&d, &id).unwrap(), 1);
         assert!(verify_device(&d, &id, &token).is_none());
+    }
+
+    #[test]
+    fn renaming() {
+        let d = tmp("rename");
+        let (id, _) = add_device(&d, "Pixel").unwrap();
+        assert_eq!(rename_device(&d, &id, "  Artem’s phone\n").unwrap(), 1);
+        assert_eq!(load_devices(&d)[0].name, "Artem’s phone");
+        assert_eq!(rename_device(&d, "Artem’s phone", "Pixel 9").unwrap(), 1);
+        assert_eq!(rename_device(&d, "nobody", "x").unwrap(), 0);
+        assert!(rename_device(&d, &id, "   ").is_err());
+        assert_eq!(set_pc_name(&d, "Mint-PC").unwrap(), "Mint-PC");
+        assert_eq!(current_name(&d), "Mint-PC");
+        assert!(set_pc_name(&d, "\t").is_err());
+        assert_eq!(clean_label(&"x".repeat(100)).unwrap().chars().count(), 48);
     }
 
     #[test]

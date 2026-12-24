@@ -61,6 +61,8 @@ Details: the phone keeps several addresses per PC and tries the last working one
 
 **Google Play build:** addresses outside the local network (Tailscale `100.x`, `*.ts.net`, any public address) need the monthly **Remote access** subscription (Settings shows the price). The first PC and everything on the home network stay free. **GitHub/APK build:** everything is free, no subscription.
 
+**Names:** rename a PC in the phone app (⋮ on the PC card → Rename) or on the PC (`easyremote rename <name>`, or the tray menu on Windows); the other side picks the new name up the next time the phone connects. The phone's own name (what the PC lists under *Paired phones*) is changed in the app's Settings → *This phone's name*, or on the PC with `easyremote rename-phone` / the tray menu.
+
 **Windows tray icon:** `easyremoted.exe` shows a small icon next to the clock (blue = running, green = a phone is connected). Click it for the menu: status, **Pair a phone…** (a window with the QR code), **Paired phones** (revoke one or all), **Start with Windows**, open the log / settings folder, **Quit**. After an upgrade run `easyremote autostart on` once: it restarts the agent so the new version runs.
 
 **Updating the agent:** run `easyremote update` to see whether a newer build exists, then `easyremote update --apply` to install it (Flatpak: `flatpak run io.github.butema.EasyRemote update --apply`). It looks at the *Latest build* release on GitHub, downloads the file that matches how you installed (Flatpak bundle, `.deb` via `dpkg` which asks for your password, or the portable tar.gz / Windows zip, whose two programs are replaced in place), checks the download against the checksum GitHub publishes, and restarts the agent. It needs `curl` (present on Linux Mint and Windows 10+). By hand it is: install the new package or Flatpak over the old one, then run `easyremote autostart on` (an agent that finds itself replaced on disk also restarts itself the next time a phone connects). `easyremote status` shows the build you have.
@@ -70,6 +72,8 @@ Details: the phone keeps several addresses per PC and tries the last working one
 ```
 easyremote pair                 show a pairing QR code (valid 5 min, one phone)
 easyremote devices              list paired phones
+easyremote rename <name>        give this PC a new name
+easyremote rename-phone <id|name> <new name>   rename a paired phone
 easyremote revoke <id|name|all> remove a phone
 easyremote status               name, address, certificate fingerprint
 easyremote autostart on|off     start at login

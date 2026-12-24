@@ -56,7 +56,7 @@ data class PairedInfo(val id: String, val token: String, val name: String)
 
 sealed interface Outcome {
     /** Handshake finished; [paired] is set when this was a pairing. */
-    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null, val addrs: List<String> = emptyList()) : Outcome
+    data class Ready(val paired: PairedInfo?, val seenFingerprint: String, val agentBuild: String? = null, val addrs: List<String> = emptyList(), val agentName: String? = null) : Outcome
 
     /** The PC answered with an error message (wrong code, unknown token, ...). */
     data class Rejected(val code: String, val message: String) : Outcome
@@ -114,6 +114,7 @@ class WsSession(private val base: OkHttpClient) {
 
         val result = CompletableDeferred<Outcome>()
         var paired: PairedInfo? = null
+        var agentName: String? = null
 
         val listener = object : WebSocketListener() {
             override fun onMessage(webSocket: WebSocket, text: String) {
@@ -129,6 +130,7 @@ class WsSession(private val base: OkHttpClient) {
                             webSocket.close(1000, null)
                             return
                         }
+                        agentName = j.optString("name").ifBlank { null }
                         val nonce = j.optString("nonce")
                         webSocket.send(firstMessage(nonce, trust.seen ?: ""))
                     }
@@ -136,7 +138,7 @@ class WsSession(private val base: OkHttpClient) {
                     "ready" -> {
                         readyDone = true
                         result.complete(
-                            Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }, parseAddrs(j))
+                            Outcome.Ready(paired, trust.seen ?: "", j.optString("build").ifEmpty { null }, parseAddrs(j), agentName)
                         )
                     }
                     "state" -> onState?.invoke(j.optInt("vol"), j.optBoolean("mute"))
@@ -191,6 +193,8 @@ class WsSession(private val base: OkHttpClient) {
         const val QUICK_CONNECT_MS = 1_500L
         const val QUICK_HANDSHAKE_MS = 4_000L
     }
+
+    fun sendText(text: String): Boolean = ws?.send(text) ?: false
 
     fun sendBinary(bytes: ByteArray): Boolean = ws?.send(bytes.toByteString()) ?: false
 

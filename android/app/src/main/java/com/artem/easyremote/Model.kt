@@ -19,6 +19,8 @@ data class Pc(
     val token: String,
     /** Other known addresses (home network, Tailscale), reported by the PC itself; see [Addr]. */
     val addrs: List<String> = emptyList(),
+    /** The name was changed on this phone and the PC has not been told yet (sent on the next connection). */
+    val sync: Boolean = false,
 ) {
     /** The `id` advertised in the mDNS TXT record. */
     val shortId: String get() = fingerprint.take(16)
@@ -34,6 +36,7 @@ fun pcToJson(pc: Pc): JSONObject = JSONObject()
     .put("did", pc.deviceId)
     .put("token", pc.token)
     .put("addrs", JSONArray(pc.addrs))
+    .put("sync", pc.sync)
 
 fun pcFromJson(o: JSONObject): Pc = Pc(
     fingerprint = o.getString("fp"),
@@ -43,6 +46,7 @@ fun pcFromJson(o: JSONObject): Pc = Pc(
     deviceId = o.getString("did"),
     token = o.getString("token"),
     addrs = o.optJSONArray("addrs")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList(),
+    sync = o.optBoolean("sync", false),
 )
 
 class PcStore(context: Context) {
@@ -72,6 +76,24 @@ class PcStore(context: Context) {
     @Synchronized
     fun remove(fingerprint: String) = write(all().filter { it.fingerprint != fingerprint })
 
+    /** The user renamed a PC on this phone: keep the name and tell the PC on the next connection. */
+    @Synchronized
+    fun rename(fingerprint: String, name: String) =
+        write(all().map { if (it.fingerprint == fingerprint) it.copy(name = name, sync = true) else it })
+
+    /** The PC's own name (changed on the PC) is adopted, unless a rename from this phone is still waiting to be sent. */
+    @Synchronized
+    fun adoptName(fingerprint: String, name: String) =
+        write(all().map { if (it.fingerprint == fingerprint && !it.sync) it.copy(name = name) else it })
+
+    @Synchronized
+    fun clearSync(fingerprint: String) =
+        write(all().map { if (it.fingerprint == fingerprint) it.copy(sync = false) else it })
+
+    /** This phone was renamed: every PC has to hear about it. */
+    @Synchronized
+    fun markAllSync() = write(all().map { it.copy(sync = true) })
+
     /** Replace the stored addresses of one PC (after a successful connection). */
     @Synchronized
     fun updateAddresses(updated: Pc) =
@@ -89,6 +111,17 @@ class SettingsStore(context: Context) {
     val straightAssist = MutableStateFlow(prefs.getBoolean("straight", true))
     /** media-style player in the notification shade while connected (keeps the connection in the background) */
     val playerNotification = MutableStateFlow(prefs.getBoolean("player", true))
+    /** Name of this phone as the PCs list it; empty = the device model. */
+    val phoneName = MutableStateFlow(prefs.getString("phonename", "") ?: "")
+
+    fun setPhoneName(v: String) {
+        phoneName.value = v
+        prefs.edit().putString("phonename", v).apply()
+    }
+
+    /** What this phone is called on the PCs. */
+    fun effectivePhoneName(): String = phoneName.value.trim().ifEmpty { android.os.Build.MODEL ?: "Android" }
+
     val autoUpdateCheck = MutableStateFlow(prefs.getBoolean("autoupdate", true))
     /** commit id of the update whose banner the user closed */
     val dismissedUpdate = MutableStateFlow(prefs.getString("upddismissed", "") ?: "")

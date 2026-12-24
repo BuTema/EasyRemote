@@ -321,3 +321,24 @@ async fn serves_the_browser_page_on_the_same_port() {
     let (_ws, nonce) = connect(&env, &env.fingerprint).await.unwrap();
     assert_eq!(nonce.len(), 32);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_can_rename_itself_and_the_pc() {
+    let env = start().await;
+    let (id, token) = pair(&env).await;
+    let (mut ws, _) = connect(&env, &env.fingerprint).await.unwrap();
+    send_json(&mut ws, serde_json::json!({"t":"auth","v":1,"id":id,"token":token})).await;
+    assert_eq!(next_json(&mut ws).await["t"], "ready");
+    send_json(&mut ws, serde_json::json!({"t":"rename","pc":" Living room PC ","phone":"Artem's Pixel"})).await;
+    // junk and empty names are ignored
+    send_json(&mut ws, serde_json::json!({"t":"rename","pc":"   "})).await;
+    send_json(&mut ws, serde_json::json!({"t":"nonsense"})).await;
+    for _ in 0..50 {
+        if config::load_devices(&env.dir)[0].name == "Artem's Pixel" {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(config::load_devices(&env.dir)[0].name, "Artem's Pixel");
+    assert_eq!(config::stored_name(&env.dir).as_deref(), Some("Living room PC"));
+}

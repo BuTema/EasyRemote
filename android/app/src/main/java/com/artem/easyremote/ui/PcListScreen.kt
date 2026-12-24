@@ -56,6 +56,7 @@ fun PcListScreen(vm: AppViewModel) {
     val found by vm.discovery.found.collectAsState()
     val online by vm.online.collectAsState()
     var forgetting by remember { mutableStateOf<Pc?>(null) }
+    var renaming by remember { mutableStateOf<Pc?>(null) }
 
     Scaffold(
         topBar = {
@@ -102,10 +103,21 @@ fun PcListScreen(vm: AppViewModel) {
             ) {
                 items(pcs, key = { it.fingerprint }) { pc ->
                     val nearby = found.containsKey(pc.shortId) || online.contains(pc.fingerprint)
-                    PcCard(pc, nearby, onOpen = { vm.openRemote(pc) }, onForget = { forgetting = pc })
+                    PcCard(pc, nearby, onOpen = { vm.openRemote(pc) }, onRename = { renaming = pc }, onForget = { forgetting = pc })
                 }
             }
         }
+    }
+
+    renaming?.let { pc ->
+        RenameDialog(
+            title = "Rename PC",
+            label = "PC name",
+            initial = pc.name,
+            hint = "The PC itself is renamed too, and other phones will show the new name.",
+            onSave = { vm.renamePc(pc, it); renaming = null },
+            onDismiss = { renaming = null },
+        )
     }
 
     forgetting?.let { pc ->
@@ -128,7 +140,7 @@ fun PcListScreen(vm: AppViewModel) {
 }
 
 @Composable
-private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onForget: () -> Unit) {
+private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onRename: () -> Unit, onForget: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Card(Modifier.fillMaxWidth().clickable(onClick = onOpen)) {
         Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -152,6 +164,7 @@ private fun PcCard(pc: Pc, nearby: Boolean, onOpen: () -> Unit, onForget: () -> 
                     Icon(Icons.Default.MoreVert, contentDescription = "More")
                 }
                 DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text("Rename") }, onClick = { menu = false; onRename() })
                     DropdownMenuItem(text = { Text("Forget") }, onClick = { menu = false; onForget() })
                 }
             }
