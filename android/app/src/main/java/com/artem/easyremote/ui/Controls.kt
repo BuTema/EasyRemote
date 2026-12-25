@@ -73,6 +73,8 @@ fun PadButton(
     danger: Boolean = false,
     repeat: Boolean = false,
     repeatMs: Long = 90L,
+    /** also fires once when the button is held for [LONG_PRESS_MS] (the normal press has already fired on touch-down) */
+    onLongPress: (() -> Unit)? = null,
     /** custom content drawn in the foreground colour instead of [icon] / [label] */
     content: (@Composable (fg: Color) -> Unit)? = null,
     onPress: () -> Unit,
@@ -80,6 +82,7 @@ fun PadButton(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val current by rememberUpdatedState(onPress)
+    val currentLong by rememberUpdatedState(onLongPress)
     var pressed by remember { mutableStateOf(false) }
     val scheme = MaterialTheme.colorScheme
     val bg = when {
@@ -103,7 +106,7 @@ fun PadButton(
                 role = Role.Button
                 onClick(label = description) { current(); true }
             }
-            .pointerInput(repeat, repeatMs) {
+            .pointerInput(repeat, repeatMs, onLongPress != null) {
                 awaitEachGesture {
                     awaitFirstDown(requireUnconsumed = false)
                     pressed = true
@@ -116,6 +119,12 @@ fun PadButton(
                                 current()
                                 delay(repeatMs)
                             }
+                        }
+                    } else if (currentLong != null) {
+                        scope.launch {
+                            delay(LONG_PRESS_MS)
+                            view.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+                            currentLong?.invoke()
                         }
                     } else {
                         null
@@ -133,6 +142,8 @@ fun PadButton(
     }
 }
 
+private const val LONG_PRESS_MS = 500L
+
 private val CELL_HEIGHT = 50.dp
 /** gap between the media buttons */
 private val CELL_GAP = 6.dp
@@ -147,7 +158,7 @@ private val GROUP_GAP = 24.dp
  * The control panel: two groups side by side, each with two aligned rows of two buttons.
  *
  *   (connection status)                        |  (volume bar)
- *   Esc (exit fullscreen)  F (fullscreen)   |  Volume -        Volume +
+ *   Esc (exit fullscreen)  F (fullscreen; hold = F11)   |  Volume -        Volume +
  *   Mute                   Play/Pause       |  Rewind (Left)   Forward (Right)
  *
  * The keyboard button sits between Left and Right click, under the touchpad.
@@ -190,8 +201,14 @@ private fun LeftGroup(c: RemoteController, volume: VolumeInfo?, modifier: Modifi
         Box(Modifier.fillMaxWidth().height(16.dp), contentAlignment = Alignment.Center) { status?.invoke() }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NAV_GAP)) {
             Cell { PadButton("Escape, exit fullscreen", it, icon = Icons.Default.FullscreenExit) { c.key(Proto.KEY_ESC) } }
-            // sends the ordinary letter F (not F11): most players use F for fullscreen
-            Cell { PadButton("Fullscreen, sends F", it, icon = Icons.Default.Fullscreen) { c.key(Proto.KEY_F) } }
+            // a tap sends the letter F (most players use it for fullscreen); holding the button sends F11 as well
+            // (browsers and many apps only know F11)
+            Cell {
+                PadButton(
+                    "Fullscreen: tap sends F, hold sends F11", it, icon = Icons.Default.Fullscreen,
+                    onLongPress = { c.key(Proto.KEY_F11) },
+                ) { c.key(Proto.KEY_F) }
+            }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(NAV_GAP)) {
             Cell {
