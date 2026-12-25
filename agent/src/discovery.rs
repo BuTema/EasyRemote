@@ -126,17 +126,7 @@ fn adapter_macs() -> Vec<(std::net::Ipv4Addr, String)> {
     Vec::new()
 }
 
-/// MAC addresses of this PC's network cards on the local network (the ones with a private address), so that a
-/// phone can send a Wake-on-LAN "magic packet" while the PC sleeps. Cached: on Windows finding them runs PowerShell.
-pub fn lan_macs() -> Vec<String> {
-    use std::sync::Mutex;
-    use std::time::{Duration, Instant};
-    static CACHE: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
-    if let Some((at, v)) = CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        if at.elapsed() < Duration::from_secs(600) {
-            return v.clone();
-        }
-    }
+fn compute_lan_macs() -> Vec<String> {
     let lan: Vec<std::net::Ipv4Addr> = host_addresses().iter().filter(|a| !a.tailscale).map(|a| a.ip).collect();
     let mut macs: Vec<String> = Vec::new();
     for (ip, mac) in adapter_macs() {
@@ -144,8 +134,33 @@ pub fn lan_macs() -> Vec<String> {
             macs.push(mac);
         }
     }
-    *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), macs.clone()));
     macs
+}
+
+/// MAC addresses of this PC's network cards on the local network (the ones with a private address), so that a
+/// phone can send a Wake-on-LAN "magic packet" while the PC sleeps.
+///
+/// Never blocks: finding them runs PowerShell on Windows (seconds), which must not stall a phone that is
+/// connecting. The cached answer is returned at once (empty until the first lookup, which the agent starts
+/// at launch) and an old one is refreshed in the background.
+pub fn lan_macs() -> Vec<String> {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+    static CACHE: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    static REFRESHING: AtomicBool = AtomicBool::new(false);
+    let (fresh, value) = match CACHE.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+        Some((at, v)) => (at.elapsed() < Duration::from_secs(600), v.clone()),
+        None => (false, Vec::new()),
+    };
+    if !fresh && !REFRESHING.swap(true, Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            let macs = compute_lan_macs();
+            *CACHE.lock().unwrap_or_else(|e| e.into_inner()) = Some((Instant::now(), macs));
+            REFRESHING.store(false, Ordering::SeqCst);
+        });
+    }
+    value
 }
 
 /// The Tailscale address of this PC, if Tailscale is installed and connected.

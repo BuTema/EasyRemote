@@ -33,20 +33,55 @@ fn is_admin() -> bool {
     hidden(Command::new("net")).arg("session").output().map(|o| o.status.success()).unwrap_or(false)
 }
 
+fn connected_public_network() -> bool {
+    hidden(Command::new("powershell.exe"))
+        .args(["-NoProfile", "-NonInteractive", "-Command", "(Get-NetConnectionProfile | ForEach-Object { $_.NetworkCategory }) -join ','"])
+        .output()
+        .map(|o| String::from_utf8_lossy(&o.stdout).contains("Public"))
+        .unwrap_or(false)
+}
+
+/// What `easyremote status` says about the firewall: is there a rule for the program that is installed now?
+pub fn firewall_status() -> String {
+    let Ok(daemon) = daemon_exe() else { return "unknown".into() };
+    let out = hidden(Command::new("netsh")).args(["advfirewall", "firewall", "show", "rule", &format!("name={RULE}"), "verbose"]).output();
+    let Ok(out) = out else { return "unknown".into() };
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    if !out.status.success() || !text.contains("Rule Name") {
+        return "no EasyRemote rule (run `easyremote network-setup`; without it Windows may block phones)".into();
+    }
+    let here = daemon.display().to_string().to_lowercase();
+    if text.to_lowercase().contains(&here) {
+        "rule present for this install".into()
+    } else {
+        "a rule exists but for another folder (run `easyremote network-setup`)".into()
+    }
+}
+
 /// Allow incoming connections to the agent on private and domain networks (home / work Wi-Fi).
 /// Public networks (cafés) stay closed.
 fn firewall() -> Result<String, String> {
     let daemon = daemon_exe()?;
     // idempotent: remove an older rule (also one that points at the previous install folder) first
     let _ = hidden(Command::new("netsh")).args(["advfirewall", "firewall", "delete", "rule", &format!("name={RULE}")]).output();
+    // Windows calls a home Wi-Fi "Public" until someone changes it, and then blocks the phone: if a connected
+    // network is Public, the rule covers Public too (the agent still needs pairing and checks the certificate).
+    let public = connected_public_network();
+    let profile = if public { "profile=any" } else { "profile=private,domain" };
     let out = hidden(Command::new("netsh"))
         .args(["advfirewall", "firewall", "add", "rule", &format!("name={RULE}"), "dir=in", "action=allow"])
         .arg(format!("program={}", daemon.display()))
-        .args(["profile=private,domain", "enable=yes"])
+        .args([profile, "enable=yes"])
         .output()
         .map_err(|e| e.to_string())?;
     if out.status.success() {
-        Ok("Firewall: phones on private / domain networks may connect.".into())
+        Ok(if public {
+            "Firewall: phones may connect. This PC's current network is set to \"Public\"; if it is your home network, \
+             switch it to Private (Settings > Network & internet > Wi-Fi / Ethernet > network properties) and run this again."
+                .into()
+        } else {
+            "Firewall: phones on private / domain networks may connect.".into()
+        })
     } else {
         Err(format!("Firewall rule failed: {}", String::from_utf8_lossy(&out.stdout).trim()))
     }

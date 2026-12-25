@@ -133,6 +133,8 @@ fn run(args: &[String]) -> Result<(), String> {
             }
             println!("Fingerprint:  {}", id.fingerprint);
             println!("Build:        {} ({})", easyremote::build_id(), env!("CARGO_PKG_VERSION"));
+            #[cfg(windows)]
+            println!("Firewall:     {}", easyremote::winsetup::firewall_status());
             println!("Agent:        {}", if autostart::is_running(cfg.port) { "running" } else { "NOT running (start it: easyremote autostart on)" });
             println!("Paired:       {}", config::load_devices(&dir).len());
             println!("Pairing open: {}", if pairing::is_open(&dir) { "yes" } else { "no" });
