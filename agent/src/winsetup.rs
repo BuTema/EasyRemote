@@ -226,18 +226,21 @@ fn secure_on() -> Result<String, String> {
     let _ = hidden(Command::new("schtasks")).args(["/End", "/TN", TASK]).output();
     let _ = hidden(Command::new("taskkill")).args(["/F", "/IM", crate::secure::SECURE_EXE]).output();
     std::thread::sleep(std::time::Duration::from_millis(700));
+    // start from an empty folder: the permissions are set on the folder first, and the program copied in
+    // afterwards inherits them (setting them on the file afterwards with /T leaves it with an empty list)
+    let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    std::fs::copy(daemon_exe()?, &target).map_err(|e| format!("cannot copy the program to {}: {e}", target.display()))?;
     // only SYSTEM and administrators may change this folder; SYSTEM runs the program in it
     let acl = hidden(Command::new("icacls"))
         .arg(&dir)
-        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/T", "/C", "/Q"])
+        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/C", "/Q"])
         .output()
         .map_err(|e| e.to_string())?;
     if !acl.status.success() {
         let _ = std::fs::remove_dir_all(&dir);
         return Err(format!("cannot restrict access to {}: {}", dir.display(), String::from_utf8_lossy(&acl.stdout).trim()));
     }
+    std::fs::copy(daemon_exe()?, &target).map_err(|e| format!("cannot copy the program to {}: {e}", target.display()))?;
     let script = format!(
         r#"$ErrorActionPreference = 'Stop'
 $a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--secure-launcher'

@@ -161,46 +161,6 @@ jobs:
           Write-Host ((Get-ChildItem "$env:ProgramData\EasyRemote\secure" | ForEach-Object { "$($_.Name) $($_.Length)" }) -join "; ")
           icacls "$env:ProgramData\EasyRemote\secure"
           icacls "$env:ProgramData\EasyRemote\secure\easyremote-secure.exe"
-          # does a plain SYSTEM task work at all on this runner?
-          schtasks /Create /TN ErTest /TR "cmd /c whoami > $env:ProgramData\ertest.txt" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
-          schtasks /Run /TN ErTest | Out-Null
-          Start-Sleep -Seconds 4
-          Write-Host ("ErTest wrote: " + (Get-Content "$env:ProgramData\ertest.txt" -ErrorAction SilentlyContinue))
-          schtasks /Query /TN ErTest /V /FO LIST | Select-String "Last Result"
-          schtasks /Delete /TN ErTest /F | Out-Null
-          $x = "$env:ProgramData\EasyRemote\secure\easyremote-secure.exe"
-          foreach ($rl in "LIMITED","HIGHEST") {
-            schtasks /End /TN EasyRemoteSecure 2>&1 | Out-Null
-            Stop-Process -Name easyremote-secure -Force -ErrorAction SilentlyContinue
-            schtasks /Create /TN ErTest2 /TR "`"$x`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /RL $rl /F | Out-Null
-            schtasks /Run /TN ErTest2 | Out-Null
-            Start-Sleep -Seconds 5
-            Write-Host ("ErTest2 $rl procs: " + ((Get-Process easyremote-secure -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
-            schtasks /Query /TN ErTest2 /V /FO LIST | Select-String "Last Result"
-            schtasks /End /TN ErTest2 2>&1 | Out-Null
-            schtasks /Delete /TN ErTest2 /F | Out-Null
-            Stop-Process -Name easyremote-secure -Force -ErrorAction SilentlyContinue
-          }
-          icacls "$x"
-          # a copy in ProgramData with the default permissions (no icacls)
-          New-Item -ItemType Directory "$env:ProgramData\ertest-noacl" -Force | Out-Null
-          Copy-Item "$dir\easyremoted.exe" "$env:ProgramData\ertest-noacl\plain.exe"
-          schtasks /Create /TN ErTest4 /TR "`"$env:ProgramData\ertest-noacl\plain.exe`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
-          schtasks /Run /TN ErTest4 | Out-Null
-          Start-Sleep -Seconds 5
-          Write-Host ("ErTest4 procs: " + ((Get-Process plain -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
-          schtasks /Query /TN ErTest4 /V /FO LIST | Select-String "Last Result"
-          schtasks /End /TN ErTest4 2>&1 | Out-Null
-          schtasks /Delete /TN ErTest4 /F | Out-Null
-          Stop-Process -Name plain -Force -ErrorAction SilentlyContinue
-          Write-Host ("sizes: installed " + (Get-Item "$dir\easyremoted.exe").Length + " copy " + (Get-Item $x).Length)
-          # the same program started straight from the install folder, as SYSTEM
-          schtasks /Create /TN ErTest3 /TR "`"$dir\easyremoted.exe`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
-          schtasks /Run /TN ErTest3 | Out-Null
-          Start-Sleep -Seconds 5
-          Write-Host ("ErTest3 procs: " + ((Get-Process easyremoted -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
-          schtasks /Query /TN ErTest3 /V /FO LIST | Select-String "Last Result"
-          schtasks /Delete /TN ErTest3 /F | Out-Null
           Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
           & "$dir\easyremote.exe" secure-setup off
           & "$dir\easyremote.exe" secure-setup status
