@@ -79,6 +79,19 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist/exes | Out-Null
           Copy-Item agent/target/release/easyremote.exe, agent/target/release/easyremoted.exe dist/exes/
+      - name: Check that the programs need no Visual C++ runtime
+        shell: pwsh
+        run: |
+          # a fresh Windows 10 has no VCRUNTIME140.dll / api-ms-win-crt-*.dll: the C runtime must be inside the .exe
+          $bad = $false
+          foreach ($f in Get-ChildItem dist/exes/*.exe) {
+            $text = [System.Text.Encoding]::ASCII.GetString([System.IO.File]::ReadAllBytes($f.FullName))
+            foreach ($d in "VCRUNTIME140", "MSVCP140", "api-ms-win-crt") {
+              if ($text -match [regex]::Escape($d)) { Write-Host "$($f.Name) imports $d"; $bad = $true }
+            }
+          }
+          if ($bad) { throw "the programs still depend on the Visual C++ runtime" }
+          Write-Host "no Visual C++ runtime dependency"
       - name: Upload unsigned programs
         if: env.SIGN == 'true'
         id: unsigned-exes

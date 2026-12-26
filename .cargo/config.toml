@@ -1,0 +1,4 @@
+# Windows: link the C runtime into the program, so a fresh Windows (no Visual C++ Redistributable
+# installed) can run it without "VCRUNTIME140.dll / api-ms-win-crt-*.dll was not found".
+[target.'cfg(all(windows, target_env = "msvc"))']
+rustflags = ["-C", "target-feature=+crt-static"]
