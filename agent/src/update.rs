@@ -227,7 +227,7 @@ fn install_windows(asset: &Asset) -> Result<(), String> {
 fn spawn_installer(file: &Path) -> Result<(), String> {
     use std::os::windows::process::CommandExt;
     Command::new(file)
-        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/MERGETASKS=!network"])
+        .args(["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/CLOSEAPPLICATIONS", "/FORCECLOSEAPPLICATIONS", "/MERGETASKS=!network,!secure"])
         .creation_flags(0x0000_0008 | 0x0800_0000) // DETACHED_PROCESS | CREATE_NO_WINDOW
         .stdin(Stdio::null())
         .stdout(Stdio::null())

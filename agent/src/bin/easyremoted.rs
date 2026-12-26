@@ -10,6 +10,19 @@ fn main() {
         println!("easyremoted [--foreground] [--mock] [--pair]\n  --pair        (Windows) show the pairing window of the running agent\n  --foreground  also log to the terminal\n  --mock        do not touch the PC, just log the events (for testing)");
         return;
     }
+    #[cfg(windows)]
+    {
+        // the optional lock-screen helper runs from the same program (see secure.rs)
+        if args.iter().any(|a| a == "--secure-launcher") {
+            let _ = easyremote::secure::run_launcher();
+            return;
+        }
+        if let Some(i) = args.iter().position(|a| a == "--secure-helper") {
+            let session = args.get(i + 1).and_then(|s| s.parse().ok()).unwrap_or(1);
+            let _ = easyremote::secure::run_helper(session);
+            return;
+        }
+    }
     if let Err(e) = easyremote::daemon::run(mock, foreground) {
         easyremote::log::write(&format!("fatal: {e}"));
         eprintln!("easyremoted: {e}");

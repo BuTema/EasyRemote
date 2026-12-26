@@ -16,6 +16,9 @@ pub mod proto;
 pub mod selfupdate;
 pub mod update;
 pub mod server;
+pub mod securewire;
+#[cfg(windows)]
+pub mod secure;
 #[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]

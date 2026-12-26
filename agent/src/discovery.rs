@@ -126,7 +126,7 @@ fn adapter_macs() -> Vec<(std::net::Ipv4Addr, String)> {
     Vec::new()
 }
 
-fn compute_lan_macs() -> Vec<String> {
+pub fn compute_lan_macs() -> Vec<String> {
     let lan: Vec<std::net::Ipv4Addr> = host_addresses().iter().filter(|a| !a.tailscale).map(|a| a.ip).collect();
     let mut macs: Vec<String> = Vec::new();
     for (ip, mac) in adapter_macs() {

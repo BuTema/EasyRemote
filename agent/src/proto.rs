@@ -118,6 +118,11 @@ impl Key {
     }
 
     fn from_u8(v: u8) -> Option<Self> {
+        Self::from_code(v)
+    }
+
+    /// The key with this wire code (see [`Key::code`]).
+    pub fn from_code(v: u8) -> Option<Self> {
         if v == 0 {
             return None;
         }

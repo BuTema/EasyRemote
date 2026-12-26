@@ -57,8 +57,19 @@ When the PC sleeps, nothing on it runs, so the phone cannot connect. The app can
 * It works **on the home network only**; a magic packet does not travel over Tailscale or the internet.
 * **Windows:** the installer's *"Let phones connect and wake this PC"* step (or `easyremote network-setup` any time; it asks for administrator permission) switches on *wake on magic packet* for the network card and prints what each card supports. Also check the BIOS/UEFI: *Wake on LAN* / *Power on by PCI-E* must be enabled, and "ErP / EuP" must be off. A **cable** connection is by far the most reliable; most Wi-Fi cards cannot wake a sleeping PC.
 * **Linux:** `sudo ethtool -s <interface> wol g` (find the interface name with `ip link`), plus the BIOS option. To make it permanent use NetworkManager: `nmcli connection modify "<connection>" 802-3-ethernet.wake-on-lan magic`.
-* After waking, Windows may show the **sign-in screen**. Nothing can type the password over the remote: the touchpad and keys work only after you sign in (once, at the PC, or turn off *Settings → Accounts → Sign-in options → "If you've been away, when should Windows require you to sign in again"*, a security trade-off).
+* After waking, Windows may show the **sign-in screen**. By default the remote cannot reach it (see "Lock screen and sign-in screen" below).
 * If the PC wakes and goes back to sleep or never wakes: in Windows the card's *Power Management* tab should have "Allow this device to wake the computer" and "Only allow a magic packet to wake the computer" ticked; with *Fast Startup* on, wake from a full shutdown (not sleep) often fails.
+
+## Lock screen and sign-in screen (Windows, optional)
+
+Windows draws the lock screen, the sign-in screen (after the PC wakes up) and UAC prompts on a separate, protected desktop that ordinary programs, including EasyRemote, cannot type into. That is why the touchpad and keys do nothing there by default.
+
+For the lock and sign-in screens there is an **optional helper**, off unless you ask for it:
+
+* Tick *"Also control the Windows sign-in / lock screen from the phone"* in the installer, or run `easyremote secure-setup on` (asks for administrator permission). Turn it off with `easyremote secure-setup off`; `easyremote status` shows whether it runs.
+* It installs a small copy of the program to `C:\ProgramData\EasyRemote\secure` (only administrators and the system can change that folder) and a Windows scheduled task, `EasyRemoteSecure`, that runs it as SYSTEM from boot. While the PC shows the lock or sign-in screen, the agent hands your touchpad, key and **text** input to it, so you can move the pointer, press keys and type the password.
+* What it will **not** do: it ignores input on your normal desktop (the agent does that with your own rights), and it ignores input while a **UAC** prompt ("Do you want to allow this app to make changes?") is open, so a program on the PC cannot use it to approve its own elevation. Only a program that knows the secret in your profile folder (`%APPDATA%\EasyRemote\secure.token`) and runs on this PC (it listens on 127.0.0.1 only) can talk to it. Updates by the app keep your choice; run `easyremote secure-setup on` again to refresh the helper's copy after an update.
+* Honest limits: typing the password over a phone remote is a convenience with a risk (anyone who has a paired phone can sign in as you); Windows Hello PIN / password boxes work, but a few secure credential screens may still refuse injected input. Only Windows is supported.
 
 ## Remote access (from any network)
 

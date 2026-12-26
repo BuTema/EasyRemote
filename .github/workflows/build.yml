@@ -151,6 +151,15 @@ jobs:
           & "$dir\easyremote.exe" devices
           Get-AuthenticodeSignature "$dir\easyremote.exe", "dist/setup/EasyRemote-Setup.exe" | Format-Table Path, Status, @{n="Signer";e={$_.SignerCertificate.Subject}} -AutoSize
           Get-Process easyremoted -ErrorAction SilentlyContinue | Format-Table Id, ProcessName, Path -AutoSize
+          # the optional lock screen helper: informational only (a hosted runner has no real lock screen)
+          Write-Host "--- secure-setup (informational) ---"
+          & "$dir\easyremote.exe" secure-setup on
+          Start-Sleep -Seconds 5
+          & "$dir\easyremote.exe" secure-setup status
+          Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
+          & "$dir\easyremote.exe" secure-setup off
+          & "$dir\easyremote.exe" secure-setup status
+          $LASTEXITCODE = 0
           $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
           $u.WaitForExit()
           if ($u.ExitCode -ne 0) { throw "uninstaller exit code $($u.ExitCode)" }

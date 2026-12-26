@@ -294,7 +294,11 @@ private fun ConnectionPanel(
                         "It does not answer on your Wi-Fi. To control it from another network, subscribe to Remote access " +
                         "(it works through Tailscale, see Settings). If you are at home, check that the PC is on and the agent is running."
                     FailKind.Network -> "Can't reach ${pc.name}" to
-                        "Make sure the PC is on (not asleep: try Wake the PC), the EasyRemote agent is running, and both devices are on the same Wi-Fi.\n(${state.message})"
+                        ("Make sure the PC is on, the EasyRemote agent is running, and both devices are on the same Wi-Fi." +
+                            (if (onWake != null) " If the PC is asleep, try Wake the PC."
+                            else "\nThis phone does not know the PC's network address for waking it yet: update EasyRemote on the PC, " +
+                                "connect once while it is awake, and the Wake button will appear.") +
+                            "\n(${state.message})")
                 }
                 Text(title, style = MaterialTheme.typography.titleLarge, textAlign = TextAlign.Center)
                 Spacer(Modifier.size(8.dp))
@@ -322,6 +326,11 @@ private fun ConnectionPanel(
                 CircularProgressIndicator()
                 Spacer(Modifier.size(16.dp))
                 Text("Connecting to ${pc.name}…", style = MaterialTheme.typography.bodyLarge)
+                if (onWake != null) {
+                    // a sleeping PC never answers: do not make the person wait for a failure to be able to wake it
+                    Spacer(Modifier.size(16.dp))
+                    OutlinedButton(onClick = onWake) { Text("Wake the PC") }
+                }
             }
         }
     }

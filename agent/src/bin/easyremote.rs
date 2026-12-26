@@ -13,6 +13,8 @@ USAGE:
   easyremote revoke <id|name|all> Remove a paired phone
   easyremote status               Show name, address, fingerprint
   easyremote autostart on|off     Start the agent automatically at login
+  easyremote secure-setup on|off|status
+                                  (Windows) optional: control the sign-in / lock screen from the phone; asks for administrator permission
   easyremote network-setup        (Windows) allow phones through the firewall and enable wake-up; asks for administrator permission
   easyremote host-setup           Print the one-time computer setup script (use:  easyremote host-setup | sudo sh)
   easyremote run                  Run the agent in this terminal (same as easyremoted -f)
@@ -132,9 +134,19 @@ fn run(args: &[String]) -> Result<(), String> {
                 None => println!("Tailscale:    not detected (install it on this PC for access from other networks)"),
             }
             println!("Fingerprint:  {}", id.fingerprint);
+            {
+                let macs = discovery::compute_lan_macs();
+                if macs.is_empty() {
+                    println!("Wake-up MAC:  none found (a phone cannot wake this PC; needs a network card with a private LAN address)");
+                } else {
+                    println!("Wake-up MAC:  {} (sent to paired phones so they can wake this PC)", macs.join(", "));
+                }
+            }
             println!("Build:        {} ({})", easyremote::build_id(), env!("CARGO_PKG_VERSION"));
             #[cfg(windows)]
             println!("Firewall:     {}", easyremote::winsetup::firewall_status());
+            #[cfg(windows)]
+            println!("Lock screen:  {}", easyremote::winsetup::secure_status());
             println!("Agent:        {}", if autostart::is_running(cfg.port) { "running" } else { "NOT running (start it: easyremote autostart on)" });
             println!("Paired:       {}", config::load_devices(&dir).len());
             println!("Pairing open: {}", if pairing::is_open(&dir) { "yes" } else { "no" });
@@ -167,6 +179,8 @@ fn run(args: &[String]) -> Result<(), String> {
         }
         #[cfg(windows)]
         "network-setup" => easyremote::winsetup::run(&args[1..]),
+        #[cfg(windows)]
+        "secure-setup" => easyremote::winsetup::secure(&args[1..]),
         "run" => easyremote::daemon::run(false, true),
         _ => {
             print!("{HELP}");

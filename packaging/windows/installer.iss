@@ -46,10 +46,12 @@ Source: "{#RepoDir}\README.md"; DestDir: "{app}"; Flags: ignoreversion
 [Tasks]
 Name: "autostart"; Description: "Start EasyRemote when I sign in to Windows"
 Name: "network"; Description: "Let phones connect and wake this PC (asks for administrator permission once)"
+Name: "secure"; Description: "Also control the Windows sign-in / lock screen from the phone (advanced; asks for administrator permission, runs a small system helper)"; Flags: unchecked
 
 [Run]
-; asks for administrator permission (UAC) by itself; skipped on silent updates (/MERGETASKS=!network)
+; asks for administrator permission (UAC) by itself; skipped on silent updates (/MERGETASKS=!network,!secure)
 Filename: "{app}\easyremote.exe"; Parameters: "network-setup"; Tasks: network; Flags: runhidden waituntilterminated; StatusMsg: "Setting up the firewall and wake-up ..."
+Filename: "{app}\easyremote.exe"; Parameters: "secure-setup on"; Tasks: secure; Flags: runhidden waituntilterminated; StatusMsg: "Installing the lock screen helper ..."
 ; autostart on = register for sign-in AND start the agent right now
 Filename: "{app}\easyremote.exe"; Parameters: "autostart on"; Tasks: autostart; Flags: runhidden waituntilterminated; StatusMsg: "Starting EasyRemote ..."
 Filename: "{app}\easyremoted.exe"; Tasks: not autostart; Flags: nowait runhidden; Check: WizardSilent

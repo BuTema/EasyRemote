@@ -12,7 +12,7 @@ mod linux;
 #[cfg(target_os = "linux")]
 mod x11text;
 #[cfg(windows)]
-mod windows;
+pub mod windows;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VolumeState {
@@ -76,7 +76,7 @@ pub fn create_real() -> Result<Box<dyn InputBackend>, String> {
     }
     #[cfg(windows)]
     {
-        return Ok(Box::new(windows::WindowsInput::new()));
+        return Ok(Box::new(crate::secure::LockAware::new(windows::WindowsInput::new())));
     }
     #[allow(unreachable_code)]
     Err("this operating system is not supported yet (Windows and Linux only)".to_string())

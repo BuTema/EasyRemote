@@ -233,7 +233,7 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
         return Err(format!("client protocol version {}", msg.v));
     }
 
-    let mut device_id = String::new();
+    let device_id: String;
     match msg.t.as_str() {
         "pair" => match pairing::verify(&shared.dir, &nonce, &shared.fingerprint, &msg.proof) {
             Ok(()) => {

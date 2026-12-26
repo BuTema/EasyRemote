@@ -136,20 +136,27 @@ fn summarize_wake(text: &str) -> (String, bool) {
     (m, any)
 }
 
+/// Runs `easyremote <args> --elevated` with administrator rights (UAC prompt) and waits for it.
+fn relaunch_elevated(args: &[&str]) -> Result<(), String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let list = args.iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(",");
+    let ps = format!(
+        "$p = Start-Process -FilePath '{}' -ArgumentList {list},'--elevated' -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
+        exe.display().to_string().replace('\'', "''")
+    );
+    let st = hidden(Command::new("powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", &ps]).status().map_err(|e| e.to_string())?;
+    if st.success() {
+        Ok(())
+    } else {
+        Err("administrator permission was not given, or the setup failed (see agent.log)".into())
+    }
+}
+
 /// Runs the setup. Not elevated → asks for administrator permission and runs itself again, elevated.
 pub fn run(args: &[String]) -> Result<(), String> {
     let elevated_child = args.iter().any(|a| a == "--elevated");
     if !elevated_child && !is_admin() {
-        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-        let ps = format!(
-            "$p = Start-Process -FilePath '{}' -ArgumentList 'network-setup','--elevated' -Verb RunAs -Wait -PassThru; exit $p.ExitCode",
-            exe.display().to_string().replace('\'', "''")
-        );
-        let st = hidden(Command::new("powershell.exe"))
-            .args(["-NoProfile", "-NonInteractive", "-Command", &ps])
-            .status()
-            .map_err(|e| e.to_string())?;
-        return if st.success() { Ok(()) } else { Err("administrator permission was not given, or the setup failed (see agent.log)".into()) };
+        return relaunch_elevated(&["network-setup"]);
     }
     let mut failed = None;
     for step in [firewall, wake] {
@@ -166,6 +173,134 @@ pub fn run(args: &[String]) -> Result<(), String> {
         }
     }
     failed.map_or(Ok(()), Err)
+}
+
+// ------------------------------------------------------------------ lock screen helper (opt-in)
+
+const TASK: &str = "EasyRemoteSecure";
+
+fn powershell(script: &str) -> Result<String, String> {
+    let out = hidden(Command::new("powershell.exe")).args(["-NoProfile", "-NonInteractive", "-Command", script]).output().map_err(|e| e.to_string())?;
+    let text = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr)).trim().to_string();
+    if out.status.success() {
+        Ok(text)
+    } else {
+        Err(text)
+    }
+}
+
+fn ps_quote(p: &std::path::Path) -> String {
+    p.display().to_string().replace('\'', "''")
+}
+
+fn helper_listening() -> bool {
+    use std::net::{Ipv4Addr, SocketAddr, TcpStream};
+    let addr = SocketAddr::from((Ipv4Addr::LOCALHOST, crate::secure::HELPER_PORT));
+    TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(300)).is_ok()
+}
+
+fn task_registered() -> bool {
+    hidden(Command::new("schtasks")).args(["/Query", "/TN", TASK]).output().map(|o| o.status.success()).unwrap_or(false)
+}
+
+/// What `easyremote status` says about the lock screen helper.
+pub fn secure_status() -> String {
+    let installed = crate::secure::secure_dir().join(crate::secure::SECURE_EXE);
+    if !installed.exists() && !task_registered() {
+        return "off (enable with `easyremote secure-setup on` to control the sign-in / lock screen)".into();
+    }
+    let mut parts = vec![if task_registered() { "scheduled task present".to_string() } else { "scheduled task MISSING".to_string() }];
+    parts.push(if helper_listening() { "helper running".into() } else { "helper NOT running (it starts at boot; try `easyremote secure-setup on` again)".into() });
+    if let (Ok(here), Ok(there)) = (daemon_exe().and_then(|d| std::fs::read(d).map_err(|e| e.to_string())), std::fs::read(&installed)) {
+        if here != there {
+            parts.push("older than this install (run `easyremote secure-setup on` to refresh)".into());
+        }
+    }
+    format!("on, {}", parts.join(", "))
+}
+
+fn secure_on() -> Result<String, String> {
+    let dir = crate::secure::secure_dir();
+    let target = dir.join(crate::secure::SECURE_EXE);
+    // stop a running older copy first (it locks the file)
+    let _ = hidden(Command::new("schtasks")).args(["/End", "/TN", TASK]).output();
+    let _ = hidden(Command::new("taskkill")).args(["/F", "/IM", crate::secure::SECURE_EXE]).output();
+    std::thread::sleep(std::time::Duration::from_millis(700));
+    std::fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    std::fs::copy(daemon_exe()?, &target).map_err(|e| format!("cannot copy the program to {}: {e}", target.display()))?;
+    // only SYSTEM and administrators may change this folder; SYSTEM runs the program in it
+    let acl = hidden(Command::new("icacls"))
+        .arg(&dir)
+        .args(["/inheritance:r", "/grant:r", "*S-1-5-18:(OI)(CI)F", "*S-1-5-32-544:(OI)(CI)F", "*S-1-5-32-545:(OI)(CI)RX", "/T", "/C", "/Q"])
+        .output()
+        .map_err(|e| e.to_string())?;
+    if !acl.status.success() {
+        let _ = std::fs::remove_dir_all(&dir);
+        return Err(format!("cannot restrict access to {}: {}", dir.display(), String::from_utf8_lossy(&acl.stdout).trim()));
+    }
+    let script = format!(
+        r#"$ErrorActionPreference = 'Stop'
+$a = New-ScheduledTaskAction -Execute '{exe}' -Argument '--secure-launcher'
+$t = New-ScheduledTaskTrigger -AtStartup
+$p = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+$s = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -RestartCount 99 -RestartInterval (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName '{TASK}' -Action $a -Trigger $t -Principal $p -Settings $s -Force | Out-Null
+Start-ScheduledTask -TaskName '{TASK}'"#,
+        exe = ps_quote(&target)
+    );
+    powershell(&script).map_err(|e| format!("cannot register the scheduled task: {e}"))?;
+    for _ in 0..20 {
+        if helper_listening() {
+            return Ok("Lock screen: on. The sign-in / lock screen can now be controlled from the phone.".into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    }
+    Ok(format!(
+        "Lock screen: installed, but the helper is not answering yet. It starts by itself at the next boot. Log: {}",
+        dir.join("secure.log").display()
+    ))
+}
+
+fn secure_off() -> Result<String, String> {
+    let dir = crate::secure::secure_dir();
+    let _ = hidden(Command::new("schtasks")).args(["/End", "/TN", TASK]).output();
+    let _ = powershell(&format!("Unregister-ScheduledTask -TaskName '{TASK}' -Confirm:$false -ErrorAction SilentlyContinue"));
+    let _ = hidden(Command::new("taskkill")).args(["/F", "/IM", crate::secure::SECURE_EXE]).output();
+    for _ in 0..10 {
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        if !dir.exists() || std::fs::remove_dir_all(&dir).is_ok() {
+            return Ok("Lock screen: off. The helper and its files are removed.".into());
+        }
+    }
+    Err(format!("Lock screen: switched off, but {} could not be deleted (delete it by hand)", dir.display()))
+}
+
+/// `easyremote secure-setup on|off|status`
+pub fn secure(args: &[String]) -> Result<(), String> {
+    let what = args.first().map(String::as_str).unwrap_or("status");
+    if what == "status" {
+        println!("Lock screen: {}", secure_status());
+        return Ok(());
+    }
+    if what != "on" && what != "off" {
+        return Err("usage: easyremote secure-setup on|off|status".into());
+    }
+    let elevated_child = args.iter().any(|a| a == "--elevated");
+    if !elevated_child && !is_admin() {
+        return relaunch_elevated(&["secure-setup", what]);
+    }
+    let r = if what == "on" { secure_on() } else { secure_off() };
+    match &r {
+        Ok(m) => {
+            crate::log::write(m);
+            println!("{m}");
+        }
+        Err(e) => {
+            crate::log::write(e);
+            println!("{e}");
+        }
+    }
+    r.map(|_| ())
 }
 
 #[cfg(test)]
