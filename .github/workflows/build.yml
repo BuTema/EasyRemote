@@ -181,6 +181,19 @@ jobs:
             schtasks /Delete /TN ErTest2 /F | Out-Null
             Stop-Process -Name easyremote-secure -Force -ErrorAction SilentlyContinue
           }
+          icacls "$x"
+          # a copy in ProgramData with the default permissions (no icacls)
+          New-Item -ItemType Directory "$env:ProgramData\ertest-noacl" -Force | Out-Null
+          Copy-Item "$dir\easyremoted.exe" "$env:ProgramData\ertest-noacl\plain.exe"
+          schtasks /Create /TN ErTest4 /TR "`"$env:ProgramData\ertest-noacl\plain.exe`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
+          schtasks /Run /TN ErTest4 | Out-Null
+          Start-Sleep -Seconds 5
+          Write-Host ("ErTest4 procs: " + ((Get-Process plain -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
+          schtasks /Query /TN ErTest4 /V /FO LIST | Select-String "Last Result"
+          schtasks /End /TN ErTest4 2>&1 | Out-Null
+          schtasks /Delete /TN ErTest4 /F | Out-Null
+          Stop-Process -Name plain -Force -ErrorAction SilentlyContinue
+          Write-Host ("sizes: installed " + (Get-Item "$dir\easyremoted.exe").Length + " copy " + (Get-Item $x).Length)
           # the same program started straight from the install folder, as SYSTEM
           schtasks /Create /TN ErTest3 /TR "`"$dir\easyremoted.exe`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
           schtasks /Run /TN ErTest3 | Out-Null
