@@ -157,9 +157,17 @@ jobs:
           Start-Sleep -Seconds 10
           & "$dir\easyremote.exe" secure-setup status
           schtasks /Query /TN EasyRemoteSecure /V /FO LIST | Select-String "Status|Last Run|Last Result|Run As|Task To Run"
-          Get-Process easyremote-secure -ErrorAction SilentlyContinue | Format-Table Id, SessionId, Path -AutoSize
-          Get-ChildItem "$env:ProgramData\EasyRemote\secure" | Format-Table Name, Length -AutoSize
-          query session 2>&1
+          Write-Host ("procs: " + ((Get-Process easyremote-secure -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
+          Write-Host ((Get-ChildItem "$env:ProgramData\EasyRemote\secure" | ForEach-Object { "$($_.Name) $($_.Length)" }) -join "; ")
+          icacls "$env:ProgramData\EasyRemote\secure"
+          icacls "$env:ProgramData\EasyRemote\secure\easyremote-secure.exe"
+          # does a plain SYSTEM task work at all on this runner?
+          schtasks /Create /TN ErTest /TR "cmd /c whoami > $env:ProgramData\ertest.txt" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
+          schtasks /Run /TN ErTest | Out-Null
+          Start-Sleep -Seconds 4
+          Write-Host ("ErTest wrote: " + (Get-Content "$env:ProgramData\ertest.txt" -ErrorAction SilentlyContinue))
+          schtasks /Query /TN ErTest /V /FO LIST | Select-String "Last Result"
+          schtasks /Delete /TN ErTest /F | Out-Null
           Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
           & "$dir\easyremote.exe" secure-setup off
           & "$dir\easyremote.exe" secure-setup status
