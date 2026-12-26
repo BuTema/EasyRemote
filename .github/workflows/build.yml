@@ -154,8 +154,12 @@ jobs:
           # the optional lock screen helper: informational only (a hosted runner has no real lock screen)
           Write-Host "--- secure-setup (informational) ---"
           & "$dir\easyremote.exe" secure-setup on
-          Start-Sleep -Seconds 5
+          Start-Sleep -Seconds 10
           & "$dir\easyremote.exe" secure-setup status
+          schtasks /Query /TN EasyRemoteSecure /V /FO LIST | Select-String "Status|Last Run|Last Result|Run As|Task To Run"
+          Get-Process easyremote-secure -ErrorAction SilentlyContinue | Format-Table Id, SessionId, Path -AutoSize
+          Get-ChildItem "$env:ProgramData\EasyRemote\secure" | Format-Table Name, Length -AutoSize
+          query session 2>&1
           Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
           & "$dir\easyremote.exe" secure-setup off
           & "$dir\easyremote.exe" secure-setup status
