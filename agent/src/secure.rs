@@ -24,7 +24,7 @@
 use crate::input::{windows::WindowsInput, InputBackend, VolumeState};
 use crate::proto::{Button, Key, Media};
 use crate::securewire::{self, Op};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
