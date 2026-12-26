@@ -168,6 +168,26 @@ jobs:
           Write-Host ("ErTest wrote: " + (Get-Content "$env:ProgramData\ertest.txt" -ErrorAction SilentlyContinue))
           schtasks /Query /TN ErTest /V /FO LIST | Select-String "Last Result"
           schtasks /Delete /TN ErTest /F | Out-Null
+          $x = "$env:ProgramData\EasyRemote\secure\easyremote-secure.exe"
+          foreach ($rl in "LIMITED","HIGHEST") {
+            schtasks /End /TN EasyRemoteSecure 2>&1 | Out-Null
+            Stop-Process -Name easyremote-secure -Force -ErrorAction SilentlyContinue
+            schtasks /Create /TN ErTest2 /TR "`"$x`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /RL $rl /F | Out-Null
+            schtasks /Run /TN ErTest2 | Out-Null
+            Start-Sleep -Seconds 5
+            Write-Host ("ErTest2 $rl procs: " + ((Get-Process easyremote-secure -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
+            schtasks /Query /TN ErTest2 /V /FO LIST | Select-String "Last Result"
+            schtasks /End /TN ErTest2 2>&1 | Out-Null
+            schtasks /Delete /TN ErTest2 /F | Out-Null
+            Stop-Process -Name easyremote-secure -Force -ErrorAction SilentlyContinue
+          }
+          # the same program started straight from the install folder, as SYSTEM
+          schtasks /Create /TN ErTest3 /TR "`"$dir\easyremoted.exe`" --secure-launcher" /SC ONCE /ST 00:00 /RU SYSTEM /F | Out-Null
+          schtasks /Run /TN ErTest3 | Out-Null
+          Start-Sleep -Seconds 5
+          Write-Host ("ErTest3 procs: " + ((Get-Process easyremoted -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Id)/s$($_.SessionId)" }) -join ","))
+          schtasks /Query /TN ErTest3 /V /FO LIST | Select-String "Last Result"
+          schtasks /Delete /TN ErTest3 /F | Out-Null
           Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
           & "$dir\easyremote.exe" secure-setup off
           & "$dir\easyremote.exe" secure-setup status
