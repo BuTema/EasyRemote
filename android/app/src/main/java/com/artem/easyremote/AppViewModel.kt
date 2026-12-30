@@ -80,6 +80,9 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             combine(controller.state, _screen, settings.playerNotification, _inForeground) { st, screen, enabled, fg ->
                 val wanted = enabled && screen is Screen.Remote && (st is ConnState.Ready || (playerRunning && st is ConnState.Connecting))
+                if (wanted && !playerRunning && !fg) {
+                    RemoteHub.note("waiting: the app is not on screen")
+                }
                 if (wanted && !playerRunning && fg) {
                     playerRunning = PlayerService.start(app)
                 } else if (!wanted && playerRunning) {

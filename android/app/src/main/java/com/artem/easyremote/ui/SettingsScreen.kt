@@ -32,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.artem.easyremote.RemoteHub
 import com.artem.easyremote.AppViewModel
 
 @Composable
@@ -85,6 +86,7 @@ fun SettingsScreen(vm: AppViewModel) {
                 "Rewind, pause and volume in the notification and on the lock screen while connected. Keeps the connection while the app is in the background.",
                 player,
             ) { s.setPlayerNotification(it) }
+            PlayerStatus()
             RemoteAccessSection(vm)
             AboutSection(vm)
         }
@@ -110,5 +112,27 @@ internal fun SwitchRow(title: String, subtitle: String, checked: Boolean, onChan
             Text(subtitle, style = MaterialTheme.typography.bodySmall)
         }
         Switch(checked = checked, onCheckedChange = onChange)
+    }
+}
+
+
+/** What the player notification is doing: for finding out why it does not show. */
+@Composable
+private fun PlayerStatus() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val log by RemoteHub.log.collectAsState()
+    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+    val allowed = androidx.core.app.NotificationManagerCompat.from(context).areNotificationsEnabled()
+    val channel = nm.getNotificationChannel("player_v3")?.importance
+    val shown = nm.activeNotifications.any { it.id == 7 }
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text("Player status", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "Android ${android.os.Build.VERSION.SDK_INT} · notifications ${if (allowed) "allowed" else "BLOCKED"} · " +
+                "channel importance ${channel ?: "not created yet"} · notification ${if (shown) "showing" else "not showing"}",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        if (log.isEmpty()) Text("Nothing yet: connect to a PC, then come back here.", style = MaterialTheme.typography.bodySmall)
+        log.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }
 }

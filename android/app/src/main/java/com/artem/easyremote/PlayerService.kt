@@ -41,6 +41,15 @@ object RemoteHub {
 
     /** Leaves the remote screen and closes the connection (the notification's "Disconnect"). */
     @Volatile var disconnect: (() -> Unit)? = null
+
+    /** The last few things the player did (shown in Settings): why a notification is, or is not, there. */
+    private val _log = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
+    val log: kotlinx.coroutines.flow.StateFlow<List<String>> = _log
+
+    fun note(msg: String) {
+        val t = java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.US).format(java.util.Date())
+        _log.value = (_log.value + "$t $msg").takeLast(8)
+    }
 }
 
 /**
@@ -109,10 +118,19 @@ class PlayerService : Service() {
         }
         silence.start()
         registerScreenReceiver()
+        RemoteHub.note("service created")
         // a foreground service must show its notification within seconds of being started
-        startForegroundCompat(buildNotification(RemoteHub.pcName, ConnState.Connecting(1), null, settings?.volumeKeys?.value ?: true))
+        try {
+            startForegroundCompat(buildNotification(RemoteHub.pcName, ConnState.Connecting(1), null, settings?.volumeKeys?.value ?: true))
+            RemoteHub.note("notification posted")
+        } catch (e: Exception) {
+            RemoteHub.note("Android refused the foreground service: ${e.javaClass.simpleName}: ${e.message}")
+            stopSelf()
+            return
+        }
 
         if (controller == null || settings == null) {
+            RemoteHub.note("stopped: the app was restarted, nothing to control")
             stopSelf() // the app process was restarted: nothing to control any more
             return
         }
@@ -120,6 +138,7 @@ class PlayerService : Service() {
             combine(controller.state, controller.volume, settings.volumeKeys) { st, vol, keys -> Triple(st, vol, keys) }
                 .collect { (st, vol, keys) ->
                     if (st is ConnState.Failed || st is ConnState.Idle) {
+                        RemoteHub.note("stopped: connection state is ${st.javaClass.simpleName}")
                         stopSelf()
                         return@collect
                     }
@@ -250,6 +269,7 @@ class PlayerService : Service() {
     }
 
     override fun onDestroy() {
+        RemoteHub.note("service destroyed")
         scope.cancel()
         silence.stop()
         screenReceiver?.let { unregisterReceiver(it) }
@@ -353,16 +373,22 @@ class PlayerService : Service() {
 
         /** Starts (or refreshes) the player. Only from the foreground, and only if notifications are allowed. */
         fun start(context: Context): Boolean {
-            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+            if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+                RemoteHub.note("not started: notifications are blocked for the app")
+                return false
+            }
             return try {
                 ContextCompat.startForegroundService(context, Intent(context, PlayerService::class.java))
+                RemoteHub.note("start requested")
                 true
             } catch (e: Exception) {
+                RemoteHub.note("start refused: ${e.javaClass.simpleName}: ${e.message}")
                 false
             }
         }
 
         fun stop(context: Context) {
+            RemoteHub.note("stop requested by the app")
             context.stopService(Intent(context, PlayerService::class.java))
         }
     }
