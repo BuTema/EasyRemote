@@ -130,7 +130,7 @@ class PlayerService : Service() {
             scope.launch {
                 delay(1_000)
                 val mine = nm.activeNotifications.map { "#${it.id}" }
-                RemoteHub.note("Android lists ${mine.size} notification(s) of this app: ${mine.joinToString()}; session active: ${session?.isActive}")
+                RemoteHub.note("Android lists ${mine.size} notification(s) of this app: ${mine.joinToString()}; session active: ${session?.isActive}; ${silence.describe()}; playback state: ${session?.controller?.playbackState?.state}")
             }
         } catch (e: Exception) {
             RemoteHub.note("Android refused the foreground service: ${e.javaClass.simpleName}: ${e.message}")

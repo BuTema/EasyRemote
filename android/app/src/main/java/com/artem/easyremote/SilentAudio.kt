@@ -15,6 +15,19 @@ import android.media.AudioTrack
 class SilentAudio {
     private var track: AudioTrack? = null
 
+    /** What the silent stream is doing, for the player status in Settings. */
+    @Volatile var lastError: String? = null
+
+    fun describe(): String {
+        val t = track ?: return "silent audio: NOT running" + (lastError?.let { " ($it)" } ?: "")
+        val st = when (t.playState) {
+            AudioTrack.PLAYSTATE_PLAYING -> "playing"
+            AudioTrack.PLAYSTATE_PAUSED -> "paused"
+            else -> "stopped"
+        }
+        return "silent audio: $st"
+    }
+
     fun start() {
         if (track != null) return
         try {
@@ -41,6 +54,7 @@ class SilentAudio {
             t.play()
             track = t
         } catch (e: Exception) {
+            lastError = "${e.javaClass.simpleName}: ${e.message}"
             track = null
         }
     }
