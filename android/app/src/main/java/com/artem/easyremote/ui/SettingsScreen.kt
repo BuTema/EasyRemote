@@ -132,6 +132,9 @@ private fun PlayerStatus() {
                 "channel importance ${channel ?: "not created yet"} · notification ${if (shown) "showing" else "not showing"}",
             style = MaterialTheme.typography.bodySmall,
         )
+        androidx.compose.material3.OutlinedButton(onClick = { com.artem.easyremote.PlayerService.startTest(context) }) {
+            Text("Show the player for 1 minute (test)")
+        }
         if (log.isEmpty()) Text("Nothing yet: connect to a PC, then come back here.", style = MaterialTheme.typography.bodySmall)
         log.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
     }

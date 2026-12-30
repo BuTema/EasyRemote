@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import android.media.VolumeProvider
@@ -41,6 +42,9 @@ object RemoteHub {
 
     /** Leaves the remote screen and closes the connection (the notification's "Disconnect"). */
     @Volatile var disconnect: (() -> Unit)? = null
+
+    /** While the clock is before this, the player stays up without a connection (the Settings "test" button). */
+    @Volatile var testUntil: Long = 0L
 
     /** The last few things the player did (shown in Settings): why a notification is, or is not, there. */
     private val _log = kotlinx.coroutines.flow.MutableStateFlow<List<String>>(emptyList())
@@ -123,6 +127,11 @@ class PlayerService : Service() {
         try {
             startForegroundCompat(buildNotification(RemoteHub.pcName, ConnState.Connecting(1), null, settings?.volumeKeys?.value ?: true))
             RemoteHub.note("notification posted")
+            scope.launch {
+                delay(1_000)
+                val mine = nm.activeNotifications.map { "#${it.id}" }
+                RemoteHub.note("Android lists ${mine.size} notification(s) of this app: ${mine.joinToString()}; session active: ${session?.isActive}")
+            }
         } catch (e: Exception) {
             RemoteHub.note("Android refused the foreground service: ${e.javaClass.simpleName}: ${e.message}")
             stopSelf()
@@ -135,10 +144,16 @@ class PlayerService : Service() {
             return
         }
         scope.launch {
+            // a test with no connection: end it after the minute
+            delay(61_000)
+            val st = controller.state.value
+            if (System.currentTimeMillis() >= RemoteHub.testUntil && (st is ConnState.Idle || st is ConnState.Failed)) stopSelf()
+        }
+        scope.launch {
             combine(controller.state, controller.volume, settings.volumeKeys) { st, vol, keys -> Triple(st, vol, keys) }
                 .collect { (st, vol, keys) ->
-                    if (st is ConnState.Failed || st is ConnState.Idle) {
-                        RemoteHub.note("stopped: connection state is ${st.javaClass.simpleName}")
+                    if ((st is ConnState.Failed || st is ConnState.Idle) && System.currentTimeMillis() >= RemoteHub.testUntil) {
+                        RemoteHub.note("stopped: connection state is ${describe(st)}")
                         stopSelf()
                         return@collect
                     }
@@ -282,6 +297,13 @@ class PlayerService : Service() {
         super.onDestroy()
     }
 
+    private fun describe(st: ConnState): String = when (st) {
+        is ConnState.Idle -> "Idle (the connection was closed)"
+        is ConnState.Connecting -> "Connecting"
+        is ConnState.Ready -> "Ready"
+        is ConnState.Failed -> "Failed: ${st.message}"
+    }
+
     private fun statusText(st: ConnState, vol: VolumeInfo?): String = when (st) {
         is ConnState.Ready -> when {
             vol == null -> "Connected"
@@ -385,6 +407,13 @@ class PlayerService : Service() {
                 RemoteHub.note("start refused: ${e.javaClass.simpleName}: ${e.message}")
                 false
             }
+        }
+
+        /** Settings: shows the player for a minute with no PC connected, to see whether Android displays it. */
+        fun startTest(context: Context): Boolean {
+            RemoteHub.testUntil = System.currentTimeMillis() + 60_000
+            RemoteHub.note("test: showing the player for 60 s")
+            return start(context)
         }
 
         fun stop(context: Context) {
