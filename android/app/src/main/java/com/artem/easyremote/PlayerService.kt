@@ -150,7 +150,7 @@ class PlayerService : Service() {
             if (System.currentTimeMillis() >= RemoteHub.testUntil && (st is ConnState.Idle || st is ConnState.Failed)) stopSelf()
         }
         scope.launch {
-            combine(controller.state, controller.volume, settings.volumeKeys) { st, vol, keys -> Triple(st, vol, keys) }
+            combine(controller.state, controller.volume, settings.volumeKeys, settings.plainNotification) { st, vol, keys, _ -> Triple(st, vol, keys) }
                 .collect { (st, vol, keys) ->
                     if ((st is ConnState.Failed || st is ConnState.Idle) && System.currentTimeMillis() >= RemoteHub.testUntil) {
                         RemoteHub.note("stopped: connection state is ${describe(st)}")
@@ -358,11 +358,17 @@ class PlayerService : Service() {
             b.addAction(action(R.drawable.ic_np_volume_down, "Volume down", ACTION_VOLUME_DOWN))
             b.addAction(action(R.drawable.ic_np_volume_up, "Volume up", ACTION_VOLUME_UP))
         }
-        val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)
-        session?.sessionToken?.let { style.setMediaSession(it) }
-        b.setStyle(style)
+        if (RemoteHub.settings?.plainNotification?.value == true) {
+            // an ordinary ongoing notification: shown in the notification list even where the system keeps
+            // media-style notifications out of it (the media session still works for the volume keys)
+            b.setSubText("Tap to open the remote")
+        } else {
+            val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)
+            session?.sessionToken?.let { style.setMediaSession(it) }
+            b.setStyle(style)
+        }
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        b.setCategory(Notification.CATEGORY_TRANSPORT)
+        b.setCategory(if (RemoteHub.settings?.plainNotification?.value == true) Notification.CATEGORY_SERVICE else Notification.CATEGORY_TRANSPORT)
         b.setDeleteIntent(
             PendingIntent.getService(
                 this,

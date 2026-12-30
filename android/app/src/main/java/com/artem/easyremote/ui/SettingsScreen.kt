@@ -44,6 +44,7 @@ fun SettingsScreen(vm: AppViewModel) {
     val awake by s.keepScreenOn.collectAsState()
     val straight by s.straightAssist.collectAsState()
     val player by s.playerNotification.collectAsState()
+    val plain by s.plainNotification.collectAsState()
     val phoneName by s.phoneName.collectAsState()
     var renamingPhone by remember { mutableStateOf(false) }
 
@@ -86,6 +87,11 @@ fun SettingsScreen(vm: AppViewModel) {
                 "Rewind, pause and volume in the notification and on the lock screen while connected. Keeps the connection while the app is in the background.",
                 player,
             ) { s.setPlayerNotification(it) }
+            SwitchRow(
+                "Show the player as a regular notification",
+                "Turn this on if the player does not appear in the notification shade or on the lock screen (some systems hide media notifications).",
+                plain,
+            ) { s.setPlainNotification(it) }
             PlayerStatus()
             RemoteAccessSection(vm)
             AboutSection(vm)
