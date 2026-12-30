@@ -72,7 +72,11 @@ fun sameBuild(local: String, remote: String): Boolean {
  */
 fun parseLatestRelease(json: String, debuggable: Boolean): UpdateInfo? {
     val o = JSONObject(json)
-    val sha = o.optString("target_commitish")
+    val body = o.optString("body")
+    // the notes have an "Android build: <sha> (run N)" line for the APK on this page; older releases only have
+    // the commit the release was created for and the first "(run N)"
+    val line = Regex("(?m)^Android build: ([0-9a-fA-F]+) \\(run (\\d+)\\)").find(body)
+    val sha = line?.groupValues?.get(1) ?: o.optString("target_commitish")
     if (sha.isBlank()) return null
     val wanted = if (debuggable) "EasyRemote-debug.apk" else "EasyRemote.apk"
     val assets = o.optJSONArray("assets")
@@ -84,6 +88,6 @@ fun parseLatestRelease(json: String, debuggable: Boolean): UpdateInfo? {
         }
     }
     val page = o.optString("html_url")
-    val number = Regex("run (\\d+)").find(o.optString("body"))?.groupValues?.get(1)?.toIntOrNull()
+    val number = (line?.groupValues?.get(2) ?: Regex("run (\\d+)").find(body)?.groupValues?.get(1))?.toIntOrNull()
     return UpdateInfo(sha, number, "", o.optString("published_at"), apk.ifBlank { page }, page)
 }

@@ -30,11 +30,17 @@ pub struct Release {
 }
 
 impl Release {
-    /// The short commit the release was built from: the release notes start "Automatic build of <sha> (run N)."
+    /// The short commit the PC programs on this release were built from: the notes have an `Agent build: <sha>`
+    /// line; older releases only start "Automatic build of <sha> (run N)."
     pub fn build(&self) -> Option<String> {
-        let rest = self.body.strip_prefix("Automatic build of ")?;
-        let sha: String = rest.chars().take_while(|c| c.is_ascii_hexdigit()).collect();
-        (sha.len() >= 7).then(|| sha[..7].to_string())
+        let sha_of = |rest: &str| -> Option<String> {
+            let sha: String = rest.trim().chars().take_while(|c| c.is_ascii_hexdigit()).collect();
+            (sha.len() >= 7).then(|| sha[..7].to_string())
+        };
+        self.body
+            .lines()
+            .find_map(|l| l.strip_prefix("Agent build: ").and_then(sha_of))
+            .or_else(|| self.body.strip_prefix("Automatic build of ").and_then(sha_of))
     }
 }
 
@@ -302,6 +308,15 @@ mod tests {
               {"name":"EasyRemote-Setup.exe","browser_download_url":"https://x/setup","digest":"sha256:def"}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn the_agent_line_wins_over_the_first_line() {
+        let r: Release = serde_json::from_str(
+            r#"{"body":"Automatic build of bbbbbbb2222222 (run 61).\nAgent build: aaaaaaa\nAndroid build: bbbbbbb2222222 (run 61)\n","assets":[]}"#,
+        )
+        .unwrap();
+        assert_eq!(r.build().as_deref(), Some("aaaaaaa"));
     }
 
     #[test]

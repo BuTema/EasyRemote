@@ -27,6 +27,13 @@ class UpdatesTest {
         assertEquals(sha, i.sha)
     }
 
+    @Test fun theAndroidLineOfTheNotesIsTheBuildOfTheApk() {
+        val notes = "Automatic build of ffffffffffffffff (run 90).\\nAgent build: fffffff\\nAndroid build: $sha (run 88)\\n"
+        val i = parseLatestRelease("""{"target_commitish":"old","body":"$notes","assets":[]}""", false)!!
+        assertEquals(sha, i.sha)
+        assertEquals(88, i.number)
+    }
+
     @Test fun debugApkIsChosenForDebuggableBuilds() {
         assertEquals("https://example/debug.apk", parseLatestRelease(release, debuggable = true)!!.apkUrl)
     }
