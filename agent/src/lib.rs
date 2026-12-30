@@ -22,6 +22,8 @@ pub mod secure;
 #[cfg(windows)]
 pub mod tray;
 #[cfg(windows)]
+pub mod updateui;
+#[cfg(windows)]
 pub mod winsetup;
 
 /// Which build this is: the short git commit CI built it from, or "dev" for a local build.

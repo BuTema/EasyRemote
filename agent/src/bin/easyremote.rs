@@ -180,6 +180,8 @@ fn run(args: &[String]) -> Result<(), String> {
         #[cfg(windows)]
         "network-setup" => easyremote::winsetup::run(&args[1..]),
         #[cfg(windows)]
+        "update-window-test" => easyremote::updateui::window_selftest(),
+        #[cfg(windows)]
         "secure-setup" => easyremote::winsetup::secure(&args[1..]),
         "run" => easyremote::daemon::run(false, true),
         _ => {

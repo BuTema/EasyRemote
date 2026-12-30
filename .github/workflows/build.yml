@@ -177,6 +177,10 @@ jobs:
           Get-Content "$env:ProgramData\EasyRemote\secure\secure.log" -ErrorAction SilentlyContinue
           & "$dir\easyremote.exe" secure-setup off
           & "$dir\easyremote.exe" secure-setup status
+          # the update progress window (a PowerShell form): informational, a runner may have no usable desktop
+          Write-Host "--- update window test (informational) ---"
+          & "$dir\easyremote.exe" update-window-test
+          Write-Host "update-window-test exit code: $LASTEXITCODE"
           $LASTEXITCODE = 0
           $u = Start-Process "$dir\unins000.exe" -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART" -PassThru
           $u.WaitForExit()

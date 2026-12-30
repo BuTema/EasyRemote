@@ -49,6 +49,8 @@ const ID_FOLDER: usize = 4;
 const ID_REVOKE_ALL: usize = 5;
 const ID_QUIT: usize = 6;
 const ID_RENAME_PC: usize = 7;
+const ID_UPDATE: usize = 8;
+const ID_AUTO_UPDATE: usize = 9;
 const ID_REVOKE_BASE: usize = 1000;
 const ID_RENAME_BASE: usize = 2000;
 const MAX_LISTED: usize = 50;
@@ -130,6 +132,10 @@ pub fn run(mock: bool, stderr_log: bool) -> Result<(), String> {
                 r
             })
             .map_err(|e| e.to_string())?;
+
+        if !mock {
+            crate::updateui::start_background();
+        }
 
         let mut msg: MSG = std::mem::zeroed();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -276,6 +282,11 @@ unsafe fn refresh(hwnd: HWND) {
     let _ = Shell_NotifyIconW(NIM_MODIFY, &n);
 }
 
+/// A balloon from any thread (safe wrapper for the update pop-ups).
+pub fn notify(title: &str, text: &str) {
+    unsafe { balloon(title, text) }
+}
+
 unsafe fn balloon(title: &str, text: &str) {
     let h = TRAY_HWND.load(Ordering::SeqCst);
     if h == 0 {
@@ -388,6 +399,9 @@ unsafe fn show_menu(hwnd: HWND) {
 
     let auto = if autostart::login_entry_exists() { MF_STRING | MF_CHECKED } else { MF_STRING };
     add(menu, auto, ID_AUTOSTART, "Start with Windows");
+    add(menu, MF_STRING, ID_UPDATE, "Check for updates…");
+    let auto_update = if crate::updateui::auto_enabled() { MF_STRING | MF_CHECKED } else { MF_STRING };
+    add(menu, auto_update, ID_AUTO_UPDATE, "Check for updates automatically");
     add(menu, MF_STRING, ID_LOG, "Open log file");
     add(menu, MF_STRING, ID_FOLDER, "Open settings folder");
     separator(menu);
@@ -471,6 +485,14 @@ unsafe fn command(hwnd: HWND, cmd: usize, devices: &[config::Device]) {
                     }
                 }
             });
+        }
+        ID_UPDATE => {
+            std::thread::spawn(|| crate::updateui::check(true));
+        }
+        ID_AUTO_UPDATE => {
+            let on = !crate::updateui::auto_enabled();
+            crate::updateui::set_auto(on);
+            balloon("EasyRemote", if on { "EasyRemote will look for new versions once a day." } else { "EasyRemote will not look for new versions by itself." });
         }
         ID_LOG => open(&dir.join("agent.log")),
         ID_FOLDER => open(&dir),

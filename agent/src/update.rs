@@ -14,12 +14,15 @@ use std::process::{Command, Stdio};
 
 const API: &str = "https://api.github.com/repos/BuTema/EasyRemote/releases/tags/latest";
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, Clone)]
 pub struct Asset {
     pub name: String,
     pub browser_download_url: String,
     #[serde(default)]
     pub digest: Option<String>,
+    /// bytes, for the progress bar
+    #[serde(default)]
+    pub size: u64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -254,6 +257,95 @@ fn restart_agent(exe: &Path) -> Result<(), String> {
     run_checked(Command::new(exe).args(["autostart", "on"]), "restarting the agent")
 }
 
+/// A newer build and the file that installs it on this system.
+#[derive(Debug, Clone)]
+pub struct Available {
+    pub build: String,
+    pub asset: Asset,
+}
+
+/// Asks GitHub whether there is a newer build: `Ok(None)` = this is the newest.
+pub fn check_for_update() -> Result<Option<Available>, String> {
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let release = fetch_release()?;
+    let latest = release.build().ok_or("the release has no build number")?;
+    if latest == crate::build_id() {
+        return Ok(None);
+    }
+    let asset = pick_asset(&release, Kind::detect(&exe)).ok_or("this release has no file for this system")?.clone();
+    Ok(Some(Available { build: latest, asset }))
+}
+
+/// 0..=99 while downloading (100 is for "installing").
+pub fn percent(done: u64, total: u64) -> u8 {
+    if total == 0 {
+        0
+    } else {
+        ((done.min(total) as u128 * 99) / total as u128) as u8
+    }
+}
+
+fn megabytes(b: u64) -> String {
+    format!("{:.1} MB", b as f64 / 1_048_576.0)
+}
+
+/// Downloads with curl and reports the progress by watching the file grow. `cancelled` is polled.
+fn download_with_progress(asset: &Asset, to: &Path, progress: &dyn Fn(u8, &str), cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    let mut cmd = curl(&["-o", &to.to_string_lossy(), &asset.browser_download_url]);
+    cmd.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("cannot run curl: {e}"))?;
+    loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            let _ = std::fs::remove_file(to);
+            return Err("cancelled".into());
+        }
+        match child.try_wait() {
+            Ok(Some(st)) => {
+                if !st.success() {
+                    let _ = std::fs::remove_file(to);
+                    return Err("the download failed (no internet?)".into());
+                }
+                break;
+            }
+            Ok(None) => {
+                let done = std::fs::metadata(to).map(|m| m.len()).unwrap_or(0);
+                let text = if asset.size > 0 {
+                    format!("Downloading… {} of {}", megabytes(done), megabytes(asset.size))
+                } else {
+                    format!("Downloading… {}", megabytes(done))
+                };
+                progress(percent(done, asset.size), &text);
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    if let Some(want) = asset.digest.as_deref().and_then(|d| d.strip_prefix("sha256:")) {
+        progress(99, "Checking the download…");
+        let got = sha256_file(to)?;
+        if !got.eq_ignore_ascii_case(want) {
+            let _ = std::fs::remove_file(to);
+            return Err("the downloaded file does not match the checksum GitHub published; not installing it".into());
+        }
+    }
+    Ok(())
+}
+
+/// Windows: downloads the installer (with progress) and starts it silently; it replaces the programs and restarts the agent.
+pub fn install_windows_with_progress(a: &Available, progress: &dyn Fn(u8, &str), cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    let file = std::env::temp_dir().join(format!("EasyRemote-Setup-{}.exe", std::process::id()));
+    download_with_progress(&a.asset, &file, progress, cancelled)?;
+    progress(100, "Installing… EasyRemote restarts in a few seconds");
+    spawn_installer(&file)
+}
+
 /// `easyremote update [--apply] [--force]`: without `--apply` it only reports.
 pub fn run(args: &[String]) -> Result<(), String> {
     let apply = args.iter().any(|a| a == "--apply");
@@ -308,6 +400,15 @@ mod tests {
               {"name":"EasyRemote-Setup.exe","browser_download_url":"https://x/setup","digest":"sha256:def"}]}"#,
         )
         .unwrap()
+    }
+
+    #[test]
+    fn progress_percent() {
+        assert_eq!(percent(0, 0), 0);
+        assert_eq!(percent(0, 100), 0);
+        assert_eq!(percent(50, 100), 49);
+        assert_eq!(percent(100, 100), 99);
+        assert_eq!(percent(500, 100), 99); // more than expected: never above 99 before it is checked
     }
 
     #[test]
