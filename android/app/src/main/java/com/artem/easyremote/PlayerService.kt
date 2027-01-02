@@ -349,6 +349,41 @@ class PlayerService : Service() {
         }
     }
 
+    private fun servicePending(act: String) = PendingIntent.getService(
+        this,
+        act.hashCode(),
+        Intent(this, PlayerService::class.java).setAction(act),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    /** The notification's own layout: name, status and one big tap target per command. */
+    private fun buttonsView(layout: Int, name: String, st: ConnState, vol: VolumeInfo?): android.widget.RemoteViews {
+        val v = android.widget.RemoteViews(packageName, layout)
+        v.setTextViewText(R.id.title, name.ifBlank { "EasyRemote" })
+        v.setTextViewText(R.id.status, statusText(st, vol))
+        val buttons = listOf(
+            Triple(R.id.btn_rewind, ACTION_REWIND, "Rewind"),
+            Triple(R.id.btn_play, ACTION_PLAY_PAUSE, "Play or pause"),
+            Triple(R.id.btn_forward, ACTION_FORWARD, "Forward"),
+            Triple(R.id.btn_close, ACTION_DISCONNECT, "Disconnect"),
+            Triple(R.id.btn_vol_down, ACTION_VOLUME_DOWN, "Volume down"),
+            Triple(R.id.btn_vol_up, ACTION_VOLUME_UP, "Volume up"),
+            Triple(R.id.btn_mute, ACTION_MUTE, "Mute"),
+        )
+        for ((id, act, label) in buttons) {
+            // not every button exists in both layouts
+            try {
+                v.setOnClickPendingIntent(id, servicePending(act))
+                v.setContentDescription(id, label)
+            } catch (_: Exception) {
+            }
+        }
+        if (layout == R.layout.notif_expanded) {
+            v.setTextViewText(R.id.btn_mute, if (vol?.muted == true) "🔈" else "🔇")
+        }
+        return v
+    }
+
     private fun action(icon: Int, title: String, act: String): Notification.Action {
         val pi = PendingIntent.getService(
             this,
@@ -376,16 +411,10 @@ class PlayerService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(R.drawable.ic_np_rewind, "⏪", ACTION_REWIND))
-            .addAction(action(R.drawable.ic_np_play_pause, "⏯", ACTION_PLAY_PAUSE))
-            .addAction(action(R.drawable.ic_np_forward, "⏩", ACTION_FORWARD))
-        if (phoneVolumeKeys) {
-            // the phone's own volume buttons do the volume, so the fourth button ends the connection instead
-            b.addAction(action(R.drawable.ic_np_close, "✖", ACTION_DISCONNECT))
-        } else {
-            b.addAction(action(R.drawable.ic_np_volume_down, "🔉", ACTION_VOLUME_DOWN))
-            b.addAction(action(R.drawable.ic_np_volume_up, "🔊", ACTION_VOLUME_UP))
-        }
+        // big buttons in our own layout (a standard notification shows at most three small action buttons)
+        b.setStyle(Notification.DecoratedCustomViewStyle())
+        b.setCustomContentView(buttonsView(R.layout.notif_collapsed, name, st, vol))
+        b.setCustomBigContentView(buttonsView(R.layout.notif_expanded, name, st, vol))
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         b.setCategory(Notification.CATEGORY_SERVICE)
         b.setDeleteIntent(
