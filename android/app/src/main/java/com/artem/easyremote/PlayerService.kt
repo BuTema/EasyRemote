@@ -334,11 +334,11 @@ class PlayerService : Service() {
 
     private fun statusText(st: ConnState, vol: VolumeInfo?): String = when (st) {
         is ConnState.Ready -> when {
-            vol == null -> "Connected"
-            vol.muted -> "Connected · muted"
-            else -> "Connected · volume ${vol.percent}%"
+            vol == null -> "● Connected"
+            vol.muted -> "● 🔇 muted"
+            else -> "● 🔊 ${vol.percent}%"
         }
-        else -> "Reconnecting…"
+        else -> "○ Reconnecting…"
     }
 
     private fun startForegroundCompat(n: Notification) {
@@ -376,15 +376,15 @@ class PlayerService : Service() {
             .setOnlyAlertOnce(true)
             .setShowWhen(false)
             .setVisibility(Notification.VISIBILITY_PUBLIC)
-            .addAction(action(R.drawable.ic_np_rewind, "Rewind", ACTION_REWIND))
-            .addAction(action(R.drawable.ic_np_play_pause, "Play or pause", ACTION_PLAY_PAUSE))
-            .addAction(action(R.drawable.ic_np_forward, "Forward", ACTION_FORWARD))
+            .addAction(action(R.drawable.ic_np_rewind, "⏪", ACTION_REWIND))
+            .addAction(action(R.drawable.ic_np_play_pause, "⏯", ACTION_PLAY_PAUSE))
+            .addAction(action(R.drawable.ic_np_forward, "⏩", ACTION_FORWARD))
         if (phoneVolumeKeys) {
             // the phone's own volume buttons do the volume, so the fourth button ends the connection instead
-            b.addAction(action(R.drawable.ic_np_close, "Disconnect", ACTION_DISCONNECT))
+            b.addAction(action(R.drawable.ic_np_close, "✖", ACTION_DISCONNECT))
         } else {
-            b.addAction(action(R.drawable.ic_np_volume_down, "Volume down", ACTION_VOLUME_DOWN))
-            b.addAction(action(R.drawable.ic_np_volume_up, "Volume up", ACTION_VOLUME_UP))
+            b.addAction(action(R.drawable.ic_np_volume_down, "🔉", ACTION_VOLUME_DOWN))
+            b.addAction(action(R.drawable.ic_np_volume_up, "🔊", ACTION_VOLUME_UP))
         }
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
         b.setCategory(Notification.CATEGORY_SERVICE)
