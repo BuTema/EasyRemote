@@ -145,8 +145,29 @@ class PlayerService : Service() {
         }
         scope.launch {
             // like a ride-hailing app's notification: if it is gone (swiped away, or the system dropped it) it is back within seconds
+            var notReadySince = 0L
             while (true) {
                 delay(2_000)
+                val st = controller.state.value
+                val testing = System.currentTimeMillis() < RemoteHub.testUntil
+                if (!testing && (st is ConnState.Idle || st is ConnState.Failed)) {
+                    RemoteHub.note("stopped by the watchdog: connection state is ${describe(st)}")
+                    stopSelf()
+                    return@launch
+                }
+                // a PC that stays unreachable for a minute: stop pretending to be connected
+                if (st is ConnState.Ready || testing) {
+                    notReadySince = 0L
+                } else {
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (notReadySince == 0L) notReadySince = now
+                    if (now - notReadySince > 60_000) {
+                        RemoteHub.note("stopped by the watchdog: no connection for a minute")
+                        controller.stop()
+                        stopSelf()
+                        return@launch
+                    }
+                }
                 repost()
             }
         }
@@ -263,6 +284,9 @@ class PlayerService : Service() {
     /** Puts the notification back if it is gone; checked whenever the screen turns on or off. */
     private fun repost(force: Boolean = false) {
         val n = lastNotification ?: return
+        // never bring the notification back when there is no connection any more (and no test is running)
+        val st = RemoteHub.controller?.state?.value
+        if ((st == null || st is ConnState.Idle || st is ConnState.Failed) && System.currentTimeMillis() >= RemoteHub.testUntil) return
         val nm = getSystemService(NotificationManager::class.java)
         if (force || nm.activeNotifications.none { it.id == ID }) {
             try {
