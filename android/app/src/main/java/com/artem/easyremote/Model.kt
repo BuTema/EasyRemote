@@ -115,14 +115,6 @@ class SettingsStore(context: Context) {
     val straightAssist = MutableStateFlow(prefs.getBoolean("straight", true))
     /** media-style player in the notification shade while connected (keeps the connection in the background) */
     val playerNotification = MutableStateFlow(prefs.getBoolean("player", true))
-    /** the player as an ordinary notification instead of a media card (some systems hide media notifications) */
-    val plainNotification = MutableStateFlow(prefs.getBoolean("plainnotif", false))
-
-    fun setPlainNotification(v: Boolean) {
-        plainNotification.value = v
-        prefs.edit().putBoolean("plainnotif", v).apply()
-    }
-
     /** Name of this phone as the PCs list it; empty = the device model. */
     val phoneName = MutableStateFlow(prefs.getString("phonename", "") ?: "")
 

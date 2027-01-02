@@ -44,7 +44,6 @@ fun SettingsScreen(vm: AppViewModel) {
     val awake by s.keepScreenOn.collectAsState()
     val straight by s.straightAssist.collectAsState()
     val player by s.playerNotification.collectAsState()
-    val plain by s.plainNotification.collectAsState()
     val phoneName by s.phoneName.collectAsState()
     var renamingPhone by remember { mutableStateOf(false) }
 
@@ -83,15 +82,10 @@ fun SettingsScreen(vm: AppViewModel) {
             SwitchRow("Phone volume buttons control the PC", "While a PC is connected", volKeys) { s.setVolumeKeys(it) }
             SwitchRow("Keep screen on", "Uses more battery; the connection pauses when the screen is off", awake) { s.setKeepScreenOn(it) }
             SwitchRow(
-                "Player in notifications",
-                "Rewind, pause and volume in the notification and on the lock screen while connected. Keeps the connection while the app is in the background.",
+                "Notification with controls",
+                "While connected: a notification with Rewind, Play/Pause, Forward and Disconnect (tap it to expand). It comes back at once if you swipe it away, and keeps the connection while the app is in the background.",
                 player,
             ) { s.setPlayerNotification(it) }
-            SwitchRow(
-                "Show the player as a regular notification",
-                "Turn this on if the player does not appear in the notification shade or on the lock screen (some systems hide media notifications).",
-                plain,
-            ) { s.setPlainNotification(it) }
             PlayerStatus()
             RemoteAccessSection(vm)
             AboutSection(vm)

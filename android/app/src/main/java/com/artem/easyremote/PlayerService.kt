@@ -144,13 +144,20 @@ class PlayerService : Service() {
             return
         }
         scope.launch {
+            // like a ride-hailing app's notification: if it is gone (swiped away, or the system dropped it) it is back within seconds
+            while (true) {
+                delay(2_000)
+                repost()
+            }
+        }
+        scope.launch {
             // a test with no connection: end it after the minute
             delay(61_000)
             val st = controller.state.value
             if (System.currentTimeMillis() >= RemoteHub.testUntil && (st is ConnState.Idle || st is ConnState.Failed)) stopSelf()
         }
         scope.launch {
-            combine(controller.state, controller.volume, settings.volumeKeys, settings.plainNotification) { st, vol, keys, _ -> Triple(st, vol, keys) }
+            combine(controller.state, controller.volume, settings.volumeKeys) { st, vol, keys -> Triple(st, vol, keys) }
                 .collect { (st, vol, keys) ->
                     if ((st is ConnState.Failed || st is ConnState.Idle) && System.currentTimeMillis() >= RemoteHub.testUntil) {
                         RemoteHub.note("stopped: connection state is ${describe(st)}")
@@ -160,16 +167,6 @@ class PlayerService : Service() {
                     applyVolumeRouting(keys, vol)
                     val status = statusText(st, vol)
                     session?.setPlaybackState(playbackState(keys, vol?.muted == true))
-                    session?.setMetadata(
-                        MediaMetadata.Builder()
-                            .putString(MediaMetadata.METADATA_KEY_TITLE, RemoteHub.pcName.ifBlank { "EasyRemote" })
-                            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, RemoteHub.pcName.ifBlank { "EasyRemote" })
-                            .putString(MediaMetadata.METADATA_KEY_ARTIST, status)
-                            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, status)
-                            .putString(MediaMetadata.METADATA_KEY_ALBUM, "EasyRemote")
-                            .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, artwork())
-                            .build(),
-                    )
                     getSystemService(NotificationManager::class.java).notify(ID, buildNotification(RemoteHub.pcName, st, vol, keys))
                 }
         }
@@ -221,7 +218,7 @@ class PlayerService : Service() {
             ACTION_MUTE -> c?.toggleMute()
             ACTION_DISCONNECT -> RemoteHub.disconnect?.invoke()
             // the notification was swiped away (some systems allow that for ongoing ones): put it back
-            ACTION_REPOST -> repost()
+            ACTION_REPOST -> repost(force = true)
         }
     }
 
@@ -264,10 +261,17 @@ class PlayerService : Service() {
     }
 
     /** Puts the notification back if it is gone; checked whenever the screen turns on or off. */
-    private fun repost() {
+    private fun repost(force: Boolean = false) {
         val n = lastNotification ?: return
         val nm = getSystemService(NotificationManager::class.java)
-        if (nm.activeNotifications.none { it.id == ID }) startForegroundCompat(n)
+        if (force || nm.activeNotifications.none { it.id == ID }) {
+            try {
+                startForegroundCompat(n)
+                RemoteHub.note(if (force) "notification was dismissed: posted again" else "notification was missing: posted again")
+            } catch (e: Exception) {
+                RemoteHub.note("could not post it again: ${e.javaClass.simpleName}: ${e.message}")
+            }
+        }
     }
 
     private fun registerScreenReceiver() {
@@ -358,17 +362,8 @@ class PlayerService : Service() {
             b.addAction(action(R.drawable.ic_np_volume_down, "Volume down", ACTION_VOLUME_DOWN))
             b.addAction(action(R.drawable.ic_np_volume_up, "Volume up", ACTION_VOLUME_UP))
         }
-        if (RemoteHub.settings?.plainNotification?.value == true) {
-            // an ordinary ongoing notification: shown in the notification list even where the system keeps
-            // media-style notifications out of it (the media session still works for the volume keys)
-            b.setSubText("Tap to open the remote")
-        } else {
-            val style = Notification.MediaStyle().setShowActionsInCompactView(0, 1, 2)
-            session?.sessionToken?.let { style.setMediaSession(it) }
-            b.setStyle(style)
-        }
         if (Build.VERSION.SDK_INT >= 31) b.setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
-        b.setCategory(if (RemoteHub.settings?.plainNotification?.value == true) Notification.CATEGORY_SERVICE else Notification.CATEGORY_TRANSPORT)
+        b.setCategory(Notification.CATEGORY_SERVICE)
         b.setDeleteIntent(
             PendingIntent.getService(
                 this,
