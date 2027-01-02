@@ -133,6 +133,7 @@ pub fn run(mock: bool, stderr_log: bool) -> Result<(), String> {
             })
             .map_err(|e| e.to_string())?;
 
+        server::set_notifier(notify);
         if !mock {
             crate::updateui::start_background();
         }

@@ -31,6 +31,19 @@ const MAX_FRAME: usize = 4096;
 /// Number of phones that are connected and authenticated right now (shown by the Windows tray icon).
 pub static CONNECTED: AtomicUsize = AtomicUsize::new(0);
 
+/// Something the person at the PC should see (the Windows tray shows it as a balloon): title and text.
+static NOTIFIER: std::sync::OnceLock<fn(&str, &str)> = std::sync::OnceLock::new();
+
+pub fn set_notifier(f: fn(&str, &str)) {
+    let _ = NOTIFIER.set(f);
+}
+
+fn notify_user(title: &str, text: &str) {
+    if let Some(f) = NOTIFIER.get() {
+        f(title, text);
+    }
+}
+
 struct ConnGuard;
 
 impl ConnGuard {
@@ -239,7 +252,12 @@ async fn handle(tcp: TcpStream, acceptor: TlsAcceptor, shared: &Shared) -> Resul
             Ok(()) => {
                 let (id, token) = config::add_device(&shared.dir, &msg.device).map_err(|e| e.to_string())?;
                 device_id = id.clone();
-                info!("paired new device '{}' ({})", msg.device.chars().take(48).collect::<String>(), id);
+                let shown: String = msg.device.chars().filter(|c| !c.is_control()).take(48).collect();
+                info!("paired new device '{}' ({})", shown, id);
+                notify_user(
+                    "New phone paired",
+                    &format!("“{shown}” can now control this PC. Not you? Tray menu → Paired phones → Revoke."),
+                );
                 let reply = format!(
                     r#"{{"t":"paired","id":"{}","token":"{}","name":"{}"}}"#,
                     id,
